@@ -5,6 +5,12 @@ Native Flutter 3D mesh viewer for STL files.
 
 The package renders with Flutter GPU first. It falls back to Canvas when GPU rendering is unavailable or fails.
 
+## Collaborators
+
+- [ViniciusVicco](https://github.com/ViniciusVicco)
+- [samuelhk0595](https://github.com/samuelhk0595)
+- [djesusguimaraes](https://github.com/djesusguimaraes)
+
 ## Scope
 
 `mesh_viewer` only renders the model and controls its camera.
@@ -172,11 +178,6 @@ Rebuild it after upgrading Flutter:
 ```bash
 dart run tool/compile_mesh_viewer_shaders.dart
 ```
-
-## Collaborators
-
-- [samuelhk0595](https://github.com/samuelhk0595)
-- [djesusguimaraes](https://github.com/djesusguimaraes)
 
 ## License
 
