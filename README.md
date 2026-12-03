@@ -173,6 +173,11 @@ Rebuild it after upgrading Flutter:
 dart run tool/compile_mesh_viewer_shaders.dart
 ```
 
+## Collaborators
+
+- [samuelhk0595](https://github.com/samuelhk0595)
+- [djesusguimaraes](https://github.com/djesusguimaraes)
+
 ## License
 
 MIT. See `LICENSE`.
