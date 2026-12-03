@@ -1,0 +1,1 @@
+enum MeshShadingMode { smooth, flat }

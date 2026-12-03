@@ -1,0 +1,10 @@
+{
+  "MeshLitVertex": {
+    "type": "vertex",
+    "file": "mesh_lit.vert"
+  },
+  "MeshLitFragment": {
+    "type": "fragment",
+    "file": "mesh_lit.frag"
+  }
+}

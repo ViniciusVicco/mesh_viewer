@@ -1,0 +1,24 @@
+name: mesh_viewer
+description: Native Flutter 3D mesh viewer with Flutter GPU and Canvas fallback.
+version: 0.1.0
+homepage: https://github.com/ViniciusVicco/mesh_viewer
+repository: https://github.com/ViniciusVicco/mesh_viewer
+issue_tracker: https://github.com/ViniciusVicco/mesh_viewer/issues
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.47.9"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_gpu:
+    sdk: flutter
+  vector_math: ^2.4.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - shaders/mesh_viewer.shaderbundle
