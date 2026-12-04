@@ -58,6 +58,49 @@ final class AxisAlignedBoundingBox {
     );
   }
 
+  /// Computes bounds around vertices referenced by triangle indices.
+  factory AxisAlignedBoundingBox.enclosingReferencedPositions(
+    Float32List interleavedXyzPositions,
+    Uint32List triangleVertexIndices,
+  ) {
+    if (triangleVertexIndices.isEmpty) {
+      return const AxisAlignedBoundingBox(
+        minimumX: 0,
+        minimumY: 0,
+        minimumZ: 0,
+        maximumX: 0,
+        maximumY: 0,
+        maximumZ: 0,
+      );
+    }
+    var minimumX = double.infinity;
+    var minimumY = double.infinity;
+    var minimumZ = double.infinity;
+    var maximumX = double.negativeInfinity;
+    var maximumY = double.negativeInfinity;
+    var maximumZ = double.negativeInfinity;
+    for (final vertexIndex in triangleVertexIndices) {
+      final positionOffset = vertexIndex * 3;
+      final x = interleavedXyzPositions[positionOffset];
+      final y = interleavedXyzPositions[positionOffset + 1];
+      final z = interleavedXyzPositions[positionOffset + 2];
+      if (x < minimumX) minimumX = x;
+      if (y < minimumY) minimumY = y;
+      if (z < minimumZ) minimumZ = z;
+      if (x > maximumX) maximumX = x;
+      if (y > maximumY) maximumY = y;
+      if (z > maximumZ) maximumZ = z;
+    }
+    return AxisAlignedBoundingBox(
+      minimumX: minimumX,
+      minimumY: minimumY,
+      minimumZ: minimumZ,
+      maximumX: maximumX,
+      maximumY: maximumY,
+      maximumZ: maximumZ,
+    );
+  }
+
   /// Smallest radius used for degenerate meshes.
   static const double minimumBoundingSphereRadius = 1e-6;
 

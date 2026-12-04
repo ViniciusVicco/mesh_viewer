@@ -6,16 +6,23 @@ import 'package:mesh_viewer/src/failures/mesh_viewer_failure.dart';
 import 'package:mesh_viewer/src/formats/mesh_file_format_resolver.dart';
 import 'package:mesh_viewer/src/formats/mesh_file_reader.dart';
 import 'package:mesh_viewer/src/formats/mesh_loading_limits.dart';
+import 'package:mesh_viewer/src/formats/ply/ply_mesh_file_reader.dart';
 import 'package:mesh_viewer/src/formats/stl/stl_mesh_file_reader.dart';
 import 'package:mesh_viewer/src/geometry/area_weighted_vertex_normal_calculator.dart';
+import 'package:mesh_viewer/src/geometry/face_color_vertex_splitter.dart';
+import 'package:mesh_viewer/src/geometry/file_vertex_normal_validator.dart';
 import 'package:mesh_viewer/src/geometry/indexed_triangle_mesh.dart';
+import 'package:mesh_viewer/src/geometry/mesh_file_color_kind.dart';
 import 'package:mesh_viewer/src/geometry/mesh_centering_transformer.dart';
 import 'package:mesh_viewer/src/geometry/vertex_clustering_mesh_simplifier.dart';
 import 'package:mesh_viewer/src/loading/mesh_loading_result.dart';
 
 final class MeshFileLoader {
   const MeshFileLoader({
-    this.meshFileReaders = const <MeshFileReader>[StlMeshFileReader()],
+    this.meshFileReaders = const <MeshFileReader>[
+      StlMeshFileReader(),
+      PlyMeshFileReader(),
+    ],
   });
 
   static const int defaultCanvasTriangleBudget = 150000;
@@ -151,17 +158,32 @@ final class MeshFileLoader {
     final meshFileReader = MeshFileFormatResolver(
       meshFileReaders: meshFileReaders,
     ).resolveMeshFileReader(fileName: fileName, fileBytes: fileBytes);
-    final weldedMesh = meshFileReader.readIndexedTriangleMesh(
+    final readMesh = meshFileReader.readIndexedTriangleMesh(
       fileBytes,
       loadingLimits,
     );
+    final fileColorKind = readMesh.hasTriangleColors
+        ? MeshFileColorKind.faceColors
+        : readMesh.hasVertexColors
+        ? MeshFileColorKind.vertexColors
+        : MeshFileColorKind.none;
     final areaWeightedVertexNormals = const AreaWeightedVertexNormalCalculator()
-        .calculateVertexNormals(weldedMesh);
+        .calculateVertexNormals(readMesh);
     if (areaWeightedVertexNormals.totalSurfaceArea == 0) {
       throw const EmptyMeshFileFailure();
     }
+    final vertexNormals =
+        const FileVertexNormalValidator().normalizeWhenEveryNormalIsValid(
+          readMesh.vertexNormals,
+          vertexCount: readMesh.vertexCount,
+        ) ??
+        areaWeightedVertexNormals.vertexNormals;
+    final splitMesh = const FaceColorVertexSplitter()
+        .splitVerticesByTriangleColor(
+          readMesh.copyWithVertexNormals(vertexNormals),
+        );
     final centeredMesh = const MeshCenteringTransformer().centerMeshAtOrigin(
-      weldedMesh.copyWithVertexNormals(areaWeightedVertexNormals.vertexNormals),
+      splitMesh,
     );
     final displayedMesh = canvasTriangleBudget == null
         ? centeredMesh
@@ -171,7 +193,8 @@ final class MeshFileLoader {
           );
     return MeshLoadingSuccess(
       mesh: displayedMesh,
-      sourceTriangleCount: weldedMesh.triangleCount,
+      sourceTriangleCount: readMesh.triangleCount,
+      fileColorKind: fileColorKind,
       processingDuration: processingStopwatch.elapsed,
     );
   }

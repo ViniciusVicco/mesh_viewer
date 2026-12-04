@@ -29,6 +29,7 @@ final class DepthSortedTriangleBatchBuilder {
       vertexViewZ = Float32List(mesh.vertexCount),
       vertexColorsArgb = Int32List(mesh.vertexCount),
       triangleFlatColorsArgb = Int32List(mesh.triangleCount),
+      triangleFacingAmounts = Float32List(mesh.triangleCount),
       candidateTriangleIndices = Int32List(mesh.triangleCount),
       candidateFarFirstDistanceKeys = Uint16List(mesh.triangleCount),
       sortedTriangleIndices = Int32List(mesh.triangleCount),
@@ -47,6 +48,7 @@ final class DepthSortedTriangleBatchBuilder {
   final Float32List vertexViewZ;
   final Int32List vertexColorsArgb;
   final Int32List triangleFlatColorsArgb;
+  final Float32List triangleFacingAmounts;
   final Int32List candidateTriangleIndices;
   final Uint16List candidateFarFirstDistanceKeys;
   final Int32List sortedTriangleIndices;
@@ -65,6 +67,7 @@ final class DepthSortedTriangleBatchBuilder {
     required double logicalViewportHeight,
     required int meshColorArgb,
     required MeshShadingMode shadingMode,
+    required bool useFileVertexColors,
   }) {
     baseRedChannel = ((meshColorArgb >> 16) & 0xFF) / 255;
     baseGreenChannel = ((meshColorArgb >> 8) & 0xFF) / 255;
@@ -85,6 +88,9 @@ final class DepthSortedTriangleBatchBuilder {
 
     final vertexPositions = mesh.vertexPositions;
     final vertexNormals = mesh.vertexNormals;
+    final fileVertexColorsRgba = useFileVertexColors
+        ? mesh.vertexColorsRgba!
+        : null;
     final useSmoothShading =
         shadingMode == MeshShadingMode.smooth && vertexNormals != null;
     final vertexCount = mesh.vertexCount;
@@ -135,8 +141,22 @@ final class DepthSortedTriangleBatchBuilder {
                       viewNormalZ * viewZ) /
                   viewLength
             : 1.0;
-        vertexColorsArgb[vertexIndex] = packHeadlightLitColorArgb(
+        final vertexColorOffset =
+            vertexIndex * IndexedTriangleMesh.colorChannelCount;
+        final vertexRed = fileVertexColorsRgba == null
+            ? baseRedChannel
+            : fileVertexColorsRgba[vertexColorOffset] / 255;
+        final vertexGreen = fileVertexColorsRgba == null
+            ? baseGreenChannel
+            : fileVertexColorsRgba[vertexColorOffset + 1] / 255;
+        final vertexBlue = fileVertexColorsRgba == null
+            ? baseBlueChannel
+            : fileVertexColorsRgba[vertexColorOffset + 2] / 255;
+        vertexColorsArgb[vertexIndex] = packLitColorArgb(
           normalDotDirectionToEye.abs(),
+          vertexRed,
+          vertexGreen,
+          vertexBlue,
         );
       }
     }
@@ -181,9 +201,20 @@ final class DepthSortedTriangleBatchBuilder {
       candidateCount++;
 
       if (!useSmoothShading) {
-        triangleFlatColorsArgb[triangleIndex] = packHeadlightLitColorArgb(
-          faceFacingAmount(firstVertex, secondVertex, thirdVertex),
+        final facingAmount = faceFacingAmount(
+          firstVertex,
+          secondVertex,
+          thirdVertex,
         );
+        triangleFacingAmounts[triangleIndex] = facingAmount;
+        if (fileVertexColorsRgba == null) {
+          triangleFlatColorsArgb[triangleIndex] = packLitColorArgb(
+            facingAmount,
+            baseRedChannel,
+            baseGreenChannel,
+            baseBlueChannel,
+          );
+        }
       }
     }
 
@@ -218,9 +249,22 @@ final class DepthSortedTriangleBatchBuilder {
             vertexScreenX[vertexIndex];
         outputLogicalScreenPositions[positionWriteOffset++] =
             vertexScreenY[vertexIndex];
-        outputCornerColorsArgb[colorWriteOffset++] = useSmoothShading
-            ? vertexColorsArgb[vertexIndex]
-            : triangleFlatColorsArgb[triangleIndex];
+        if (useSmoothShading) {
+          outputCornerColorsArgb[colorWriteOffset++] =
+              vertexColorsArgb[vertexIndex];
+        } else if (fileVertexColorsRgba == null) {
+          outputCornerColorsArgb[colorWriteOffset++] =
+              triangleFlatColorsArgb[triangleIndex];
+        } else {
+          final vertexColorOffset =
+              vertexIndex * IndexedTriangleMesh.colorChannelCount;
+          outputCornerColorsArgb[colorWriteOffset++] = packLitColorArgb(
+            triangleFacingAmounts[triangleIndex],
+            fileVertexColorsRgba[vertexColorOffset] / 255,
+            fileVertexColorsRgba[vertexColorOffset + 1] / 255,
+            fileVertexColorsRgba[vertexColorOffset + 2] / 255,
+          );
+        }
       }
     }
 
@@ -277,19 +321,22 @@ final class DepthSortedTriangleBatchBuilder {
         .abs();
   }
 
-  int packHeadlightLitColorArgb(double facingAmount) {
+  int packLitColorArgb(
+    double facingAmount,
+    double red,
+    double green,
+    double blue,
+  ) {
     final diffuseFactor = MeshLightingModel.diffuseLightFactor(facingAmount);
     final specularTerm = MeshLightingModel.specularLightTerm(facingAmount);
-    final red = convertChannelToByte(
-      baseRedChannel * diffuseFactor + specularTerm,
+    final packedRed = convertChannelToByte(red * diffuseFactor + specularTerm);
+    final packedGreen = convertChannelToByte(
+      green * diffuseFactor + specularTerm,
     );
-    final green = convertChannelToByte(
-      baseGreenChannel * diffuseFactor + specularTerm,
+    final packedBlue = convertChannelToByte(
+      blue * diffuseFactor + specularTerm,
     );
-    final blue = convertChannelToByte(
-      baseBlueChannel * diffuseFactor + specularTerm,
-    );
-    return baseAlphaBits | (red << 16) | (green << 8) | blue;
+    return baseAlphaBits | (packedRed << 16) | (packedGreen << 8) | packedBlue;
   }
 
   static int convertChannelToByte(double channel) {

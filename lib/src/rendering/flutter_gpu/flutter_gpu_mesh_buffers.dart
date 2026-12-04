@@ -16,28 +16,44 @@ final class FlutterGpuMeshBuffers {
     final vertexPositions = mesh.vertexPositions;
     final vertexNormals = mesh.vertexNormals;
     final vertexCount = mesh.vertexCount;
-    final interleavedPositionsAndNormals = Float32List(
+    final interleavedPositionsNormalsAndColors = Float32List(
       vertexCount * floatsPerInterleavedVertex,
     );
+    final vertexColorsRgba = mesh.vertexColorsRgba;
     for (var vertexIndex = 0; vertexIndex < vertexCount; vertexIndex++) {
       final sourceOffset = vertexIndex * 3;
       final interleavedOffset = vertexIndex * floatsPerInterleavedVertex;
-      interleavedPositionsAndNormals[interleavedOffset] =
+      interleavedPositionsNormalsAndColors[interleavedOffset] =
           vertexPositions[sourceOffset];
-      interleavedPositionsAndNormals[interleavedOffset + 1] =
+      interleavedPositionsNormalsAndColors[interleavedOffset + 1] =
           vertexPositions[sourceOffset + 1];
-      interleavedPositionsAndNormals[interleavedOffset + 2] =
+      interleavedPositionsNormalsAndColors[interleavedOffset + 2] =
           vertexPositions[sourceOffset + 2];
-      interleavedPositionsAndNormals[interleavedOffset + 3] =
+      interleavedPositionsNormalsAndColors[interleavedOffset + 3] =
           vertexNormals?[sourceOffset] ?? 0;
-      interleavedPositionsAndNormals[interleavedOffset + 4] =
+      interleavedPositionsNormalsAndColors[interleavedOffset + 4] =
           vertexNormals?[sourceOffset + 1] ?? 1;
-      interleavedPositionsAndNormals[interleavedOffset + 5] =
+      interleavedPositionsNormalsAndColors[interleavedOffset + 5] =
           vertexNormals?[sourceOffset + 2] ?? 0;
+      final colorOffset = vertexIndex * IndexedTriangleMesh.colorChannelCount;
+      interleavedPositionsNormalsAndColors[interleavedOffset + 6] =
+          vertexColorsRgba == null ? 1 : vertexColorsRgba[colorOffset] / 255;
+      interleavedPositionsNormalsAndColors[interleavedOffset +
+          7] = vertexColorsRgba == null
+          ? 1
+          : vertexColorsRgba[colorOffset + 1] / 255;
+      interleavedPositionsNormalsAndColors[interleavedOffset +
+          8] = vertexColorsRgba == null
+          ? 1
+          : vertexColorsRgba[colorOffset + 2] / 255;
+      interleavedPositionsNormalsAndColors[interleavedOffset +
+          9] = vertexColorsRgba == null
+          ? 1
+          : vertexColorsRgba[colorOffset + 3] / 255;
     }
     final gpuContext = gpu.gpuContext;
     final vertexDeviceBuffer = gpuContext.createDeviceBufferWithCopy(
-      ByteData.sublistView(interleavedPositionsAndNormals),
+      ByteData.sublistView(interleavedPositionsNormalsAndColors),
     );
     final indexDeviceBuffer = gpuContext.createDeviceBufferWithCopy(
       ByteData.sublistView(mesh.triangleVertexIndices),
@@ -57,9 +73,12 @@ final class FlutterGpuMeshBuffers {
     );
   }
 
-  static const int floatsPerInterleavedVertex = 6;
-  static const int interleavedVertexStrideInBytes = 24;
+  static const int floatsPerInterleavedVertex = 10;
+  static const int interleavedVertexStrideInBytes = 40;
   static const int normalOffsetInBytes = 12;
+
+  /// Byte offset of the first RGBA color component in each interleaved vertex.
+  static const int colorOffsetInBytes = 24;
   static const gpu.VertexLayout interleavedPositionAndNormalVertexLayout =
       gpu.VertexLayout(
         buffers: [
@@ -74,6 +93,11 @@ final class FlutterGpuMeshBuffers {
                 name: 'normal',
                 format: gpu.VertexFormat.float32x3,
                 offsetInBytes: normalOffsetInBytes,
+              ),
+              gpu.VertexAttribute(
+                name: 'color',
+                format: gpu.VertexFormat.float32x4,
+                offsetInBytes: colorOffsetInBytes,
               ),
             ],
           ),

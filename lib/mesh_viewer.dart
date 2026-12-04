@@ -13,6 +13,8 @@ export 'package:mesh_viewer/src/controller/mesh_viewer_load_state.dart';
 export 'package:mesh_viewer/src/failures/mesh_viewer_failure.dart';
 export 'package:mesh_viewer/src/formats/mesh_loading_limits.dart';
 export 'package:mesh_viewer/src/geometry/axis_aligned_bounding_box.dart';
+export 'package:mesh_viewer/src/geometry/mesh_file_color_kind.dart';
+export 'package:mesh_viewer/src/rendering/mesh_color_source.dart';
 export 'package:mesh_viewer/src/rendering/mesh_renderer_kind.dart';
 export 'package:mesh_viewer/src/rendering/mesh_shading_mode.dart';
 export 'package:mesh_viewer/src/rendering/mesh_viewer_style.dart';

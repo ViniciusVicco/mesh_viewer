@@ -7,6 +7,7 @@ material_info;
 
 in vec3 v_view_position;
 in vec3 v_view_normal;
+in vec4 v_color;
 
 out vec4 frag_color;
 
@@ -30,8 +31,11 @@ void main() {
       material_info.lighting.x + material_info.lighting.y * facing_amount;
   float specular_term =
       material_info.lighting.z * pow(facing_amount, material_info.lighting.w);
+  vec3 base_rgb = material_info.shading_mode.y > 0.5
+      ? v_color.rgb
+      : material_info.base_color.rgb;
   vec3 lit_color =
-      clamp(material_info.base_color.rgb * diffuse_factor + vec3(specular_term),
+      clamp(base_rgb * diffuse_factor + vec3(specular_term),
             0.0, 1.0);
   frag_color = vec4(lit_color * material_info.base_color.a,
                     material_info.base_color.a);

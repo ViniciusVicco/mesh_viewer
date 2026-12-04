@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:mesh_viewer/src/rendering/mesh_color_source.dart';
 import 'package:mesh_viewer/src/rendering/mesh_shading_mode.dart';
 
 /// Visual style shared by Canvas and Flutter GPU renderers.
@@ -9,6 +10,7 @@ final class MeshViewerStyle {
     this.meshColor = const Color(0xFFD9D9D9),
     this.backgroundColor = const Color(0x00000000),
     this.shadingMode = MeshShadingMode.smooth,
+    this.colorSource = MeshColorSource.fileColorsWithStyleFallback,
   });
 
   /// Base color applied to the mesh.
@@ -20,16 +22,21 @@ final class MeshViewerStyle {
   /// Shading mode used by both renderers.
   final MeshShadingMode shadingMode;
 
+  /// Source used for the mesh base color.
+  final MeshColorSource colorSource;
+
   /// Copies this style with selected values replaced.
   MeshViewerStyle copyWith({
     Color? meshColor,
     Color? backgroundColor,
     MeshShadingMode? shadingMode,
+    MeshColorSource? colorSource,
   }) {
     return MeshViewerStyle(
       meshColor: meshColor ?? this.meshColor,
       backgroundColor: backgroundColor ?? this.backgroundColor,
       shadingMode: shadingMode ?? this.shadingMode,
+      colorSource: colorSource ?? this.colorSource,
     );
   }
 
@@ -38,9 +45,11 @@ final class MeshViewerStyle {
     return other is MeshViewerStyle &&
         other.meshColor == meshColor &&
         other.backgroundColor == backgroundColor &&
-        other.shadingMode == shadingMode;
+        other.shadingMode == shadingMode &&
+        other.colorSource == colorSource;
   }
 
   @override
-  int get hashCode => Object.hash(meshColor, backgroundColor, shadingMode);
+  int get hashCode =>
+      Object.hash(meshColor, backgroundColor, shadingMode, colorSource);
 }
