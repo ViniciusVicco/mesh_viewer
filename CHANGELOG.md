@@ -1,6 +1,11 @@
 ## 0.1.0
 # Changelog
 
+## 0.1.2
+
+- Added public API documentation.
+- Documented AndroidManifest.xml and Info.plist GPU setup.
+
 ## 0.1.1
 
 - Added ViniciusVicco to the collaborators list.

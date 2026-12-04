@@ -25,7 +25,9 @@ import 'package:mesh_viewer/src/widget/mesh_viewer_painter.dart';
 import 'package:mesh_viewer/src/widget/mesh_viewer_source.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 
+/// Widget that loads and renders a mesh with touch camera controls.
 class MeshViewer extends StatefulWidget {
+  /// Creates a mesh viewer widget.
   const MeshViewer({
     super.key,
     required this.source,
@@ -41,16 +43,37 @@ class MeshViewer extends StatefulWidget {
     this.failureBuilder,
   });
 
+  /// Mesh source supplied by the app.
   final MeshViewerSource source;
+
+  /// Optional controller shared with app-owned controls.
   final MeshViewerController? controller;
+
+  /// Visual style shared by the renderers.
   final MeshViewerStyle style;
+
+  /// Renderer selection requested by the app.
   final MeshRendererPreference rendererPreference;
+
+  /// Enables one-finger orbit, pinch zoom and two-finger pan.
   final bool enableTouch;
+
+  /// Safety limits applied while loading the source.
   final MeshLoadingLimits loadingLimits;
+
+  /// Called after the first frame is ready.
   final void Function(MeshViewerLoadedInformation information)? onMeshLoaded;
+
+  /// Called when loading or rendering fails.
   final void Function(MeshViewerFailure failure)? onMeshViewerFailed;
+
+  /// Optional delegate for app-specific callbacks and command vetoes.
   final MeshViewerDelegate? delegate;
+
+  /// Replaces the default loading widget.
   final WidgetBuilder? loadingBuilder;
+
+  /// Replaces the default failure widget.
   final Widget Function(BuildContext context, MeshViewerFailure failure)?
   failureBuilder;
 

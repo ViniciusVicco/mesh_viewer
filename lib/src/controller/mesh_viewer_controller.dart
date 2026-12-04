@@ -7,7 +7,9 @@ import 'package:mesh_viewer/src/commands/mesh_viewer_standard_camera_view.dart';
 import 'package:mesh_viewer/src/controller/mesh_viewer_load_state.dart';
 import 'package:mesh_viewer/src/delegate/mesh_viewer_delegate.dart';
 
+/// Controls camera state and commands for a [MeshViewer].
 class MeshViewerController extends ChangeNotifier {
+  /// Creates a mesh viewer controller.
   MeshViewerController({
     this.initialCameraOrbit = OrbitCameraOrbit.modelViewerDefaultOrbit,
     this.cameraLimits = const OrbitCameraLimits(),
@@ -16,9 +18,16 @@ class MeshViewerController extends ChangeNotifier {
   }) : _cameraOrbit = initialCameraOrbit.clampedToLimits(cameraLimits),
        _goalCameraOrbit = initialCameraOrbit.clampedToLimits(cameraLimits);
 
+  /// Initial camera orbit used by reset commands.
   final OrbitCameraOrbit initialCameraOrbit;
+
+  /// Limits applied to camera commands and setters.
   final OrbitCameraLimits cameraLimits;
+
+  /// Relative rotation and zoom steps used by commands.
   final OrbitCameraStepSizes cameraStepSizes;
+
+  /// Transition decay duration for command-driven camera movement.
   final Duration cameraTransitionDecayDuration;
 
   OrbitCameraOrbit _cameraOrbit;
@@ -33,18 +42,24 @@ class MeshViewerController extends ChangeNotifier {
   VoidCallback? _stopInertia;
   Object? _cameraDriverOwner;
 
+  /// Current orbit rendered by the viewer.
   OrbitCameraOrbit get cameraOrbit => _cameraOrbit;
 
+  /// Target orbit used while commands transition.
   OrbitCameraOrbit get goalCameraOrbit => _goalCameraOrbit;
 
+  /// Current camera target in original file coordinates.
   ({double x, double y, double z})? get cameraTargetInFileCoordinates =>
       _cameraTargetInFileCoordinates;
 
+  /// Target camera point used by transition commands.
   ({double x, double y, double z})? get goalCameraTargetInFileCoordinates =>
       _goalCameraTargetInFileCoordinates;
 
+  /// Current loading state.
   MeshViewerLoadState get loadState => _loadState;
 
+  /// Executes a typed camera command.
   bool execute(MeshViewerCommand command) {
     final requestTransition = _requestTransition;
     final hasMountedCameraDriver = requestTransition != null;
@@ -70,6 +85,7 @@ class MeshViewerController extends ChangeNotifier {
     return true;
   }
 
+  /// Creates a callback suitable for an app-owned button.
   VoidCallback callbackForCommand(MeshViewerCommand command) {
     return () => execute(command);
   }
@@ -130,6 +146,7 @@ class MeshViewerController extends ChangeNotifier {
     if (hasOrbitChanged || hasTargetChanged) notifyListeners();
   }
 
+  /// Sets an orbit immediately, cancelling transitions.
   void setCameraOrbit(
     double thetaDegrees,
     double phiDegrees,
@@ -147,6 +164,7 @@ class MeshViewerController extends ChangeNotifier {
     if (hasChanged) notifyListeners();
   }
 
+  /// Restores [initialCameraOrbit] immediately.
   void resetCameraOrbit() {
     setCameraOrbit(
       initialCameraOrbit.thetaDegrees,
@@ -160,6 +178,7 @@ class MeshViewerController extends ChangeNotifier {
     _goalCameraTargetInFileCoordinates = _cameraTargetInFileCoordinates;
   }
 
+  /// Sets the camera target in original file coordinates.
   void setCameraTarget(double x, double y, double z) {
     _cancelTransition?.call();
     final target = (x: x, y: y, z: z);
@@ -170,6 +189,7 @@ class MeshViewerController extends ChangeNotifier {
     if (hasChanged) notifyListeners();
   }
 
+  /// Restores the default mesh-center camera target.
   void resetCameraTarget() {
     _cancelTransition?.call();
     final hasChanged = _cameraTargetInFileCoordinates != null;
@@ -178,6 +198,7 @@ class MeshViewerController extends ChangeNotifier {
     if (hasChanged) notifyListeners();
   }
 
+  /// Captures the current frame as PNG bytes.
   Future<Uint8List?> captureCurrentFrameAsPngBytes() async {
     final meshViewerFrameCapturer = _meshViewerFrameCapturer;
     if (meshViewerFrameCapturer == null) return null;

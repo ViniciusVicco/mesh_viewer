@@ -1,7 +1,9 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+/// Axis-aligned bounds around mesh positions.
 final class AxisAlignedBoundingBox {
+  /// Creates bounds from six coordinate limits.
   const AxisAlignedBoundingBox({
     required this.minimumX,
     required this.minimumY,
@@ -11,6 +13,7 @@ final class AxisAlignedBoundingBox {
     required this.maximumZ,
   });
 
+  /// Computes bounds around interleaved XYZ positions.
   factory AxisAlignedBoundingBox.enclosingPositions(
     Float32List interleavedXyzPositions,
   ) {
@@ -55,21 +58,37 @@ final class AxisAlignedBoundingBox {
     );
   }
 
+  /// Smallest radius used for degenerate meshes.
   static const double minimumBoundingSphereRadius = 1e-6;
 
+  /// Minimum X coordinate.
   final double minimumX;
+
+  /// Minimum Y coordinate.
   final double minimumY;
+
+  /// Minimum Z coordinate.
   final double minimumZ;
+
+  /// Maximum X coordinate.
   final double maximumX;
+
+  /// Maximum Y coordinate.
   final double maximumY;
+
+  /// Maximum Z coordinate.
   final double maximumZ;
 
+  /// Center X coordinate.
   double get centerX => (minimumX + maximumX) / 2;
 
+  /// Center Y coordinate.
   double get centerY => (minimumY + maximumY) / 2;
 
+  /// Center Z coordinate.
   double get centerZ => (minimumZ + maximumZ) / 2;
 
+  /// Diagonal length across the bounds.
   double get diagonalLength {
     final extentX = maximumX - minimumX;
     final extentY = maximumY - minimumY;
@@ -77,9 +96,11 @@ final class AxisAlignedBoundingBox {
     return sqrt(extentX * extentX + extentY * extentY + extentZ * extentZ);
   }
 
+  /// Radius of a sphere enclosing the bounds.
   double get boundingSphereRadius =>
       max(diagonalLength / 2, minimumBoundingSphereRadius);
 
+  /// Returns these bounds translated by the supplied offset.
   AxisAlignedBoundingBox translatedBy(
     double offsetX,
     double offsetY,

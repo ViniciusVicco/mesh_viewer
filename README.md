@@ -127,7 +127,15 @@ The package keeps the same Dart API on Android and iOS.
 
 ## Platform setup
 
-Android needs this metadata inside `<application>`:
+The app must add the Flutter GPU flag on each target platform.
+
+### Android
+
+Edit:
+
+`android/app/src/main/AndroidManifest.xml`
+
+Add this inside the existing `<application>` element:
 
 ```xml
 <meta-data
@@ -135,14 +143,36 @@ Android needs this metadata inside `<application>`:
     android:value="true" />
 ```
 
-iOS needs this key in `Info.plist`:
+Use the key exactly as shown.
+
+Do not place it directly under `<manifest>`.
+
+No extra Android permission is required by `mesh_viewer`.
+
+### iOS
+
+Edit:
+
+`ios/Runner/Info.plist`
+
+Add these entries inside the root `<dict>` element:
 
 ```xml
 <key>FLTEnableFlutterGPU</key>
 <true/>
 ```
 
-Without the flag, Canvas fallback remains available.
+The `GPU` letters must remain uppercase.
+
+Do not use `FLTEnableFlutterGpu`.
+
+No camera, photo or network permission is required.
+
+### Fallback
+
+Without the platform flag, Canvas fallback remains available.
+
+The package does not require WebView, network access or native plugins.
 
 ## Limits
 

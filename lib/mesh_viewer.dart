@@ -1,3 +1,4 @@
+/// Native mesh rendering and camera controls for Flutter.
 library;
 
 export 'package:mesh_viewer/src/camera/orbit_camera_step_sizes.dart';
