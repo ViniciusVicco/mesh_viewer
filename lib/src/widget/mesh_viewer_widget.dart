@@ -10,6 +10,7 @@ import 'package:mesh_viewer/src/controller/mesh_viewer_load_state.dart';
 import 'package:mesh_viewer/src/failures/mesh_viewer_failure.dart';
 import 'package:mesh_viewer/src/formats/mesh_loading_limits.dart';
 import 'package:mesh_viewer/src/geometry/indexed_triangle_mesh.dart';
+import 'package:mesh_viewer/src/geometry/mesh_file_color_kind.dart';
 import 'package:mesh_viewer/src/delegate/mesh_viewer_delegate.dart';
 import 'package:mesh_viewer/src/interaction/orbit_camera_gesture_controller.dart';
 import 'package:mesh_viewer/src/interaction/orbit_camera_transition.dart';
@@ -92,6 +93,7 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
   IndexedTriangleMesh? loadedMesh;
   MeshRenderer? activeMeshRenderer;
   int loadedSourceTriangleCount = 0;
+  MeshFileColorKind loadedFileColorKind = MeshFileColorKind.none;
   Stopwatch meshLoadStopwatch = Stopwatch();
   bool hasReportedMeshLoaded = false;
   bool flutterGpuRenderingFailedInCurrentLoad = false;
@@ -325,9 +327,14 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
     if (!mounted || loadGeneration != meshLoadGeneration) return;
 
     switch (meshLoadingResult) {
-      case MeshLoadingSuccess(:final mesh, :final sourceTriangleCount):
+      case MeshLoadingSuccess(
+        :final mesh,
+        :final sourceTriangleCount,
+        :final fileColorKind,
+      ):
         loadedMesh = mesh;
         loadedSourceTriangleCount = sourceTriangleCount;
+        loadedFileColorKind = fileColorKind;
         final MeshRenderer createdMeshRenderer;
         try {
           createdMeshRenderer = meshRendererSelector.createMeshRenderer(
@@ -463,6 +470,7 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
       rendererKind: meshRenderer.kind,
       loadDuration: meshLoadStopwatch.elapsed,
       originalBoundingBox: mesh.originalBoundingBox,
+      fileColorKind: loadedFileColorKind,
     );
     applyLoadState(
       MeshViewerLoadedState(information: meshViewerLoadedInformation),

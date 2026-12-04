@@ -1,7 +1,9 @@
 import 'dart:math';
 
 enum MeshFileFormat {
-  stl(fileNameExtension: 'stl');
+  stl(fileNameExtension: 'stl'),
+  /// PLY polygon mesh format.
+  ply(fileNameExtension: 'ply');
 
   const MeshFileFormat({required this.fileNameExtension});
 

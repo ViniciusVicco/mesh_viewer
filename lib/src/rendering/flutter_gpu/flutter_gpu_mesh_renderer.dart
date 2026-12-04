@@ -12,6 +12,7 @@ import 'package:mesh_viewer/src/rendering/mesh_renderer.dart';
 import 'package:mesh_viewer/src/rendering/mesh_renderer_kind.dart';
 import 'package:mesh_viewer/src/rendering/mesh_shading_mode.dart';
 import 'package:mesh_viewer/src/rendering/mesh_viewer_style.dart';
+import 'package:mesh_viewer/src/rendering/mesh_vertex_color_usage.dart';
 import 'package:vector_math/vector_math.dart' as vector_math_32;
 
 final class FlutterGpuMeshRenderer implements MeshRenderer {
@@ -21,6 +22,7 @@ final class FlutterGpuMeshRenderer implements MeshRenderer {
     required this.meshShaders,
     this.onRenderingFailed,
   }) : meshBuffers = FlutterGpuMeshBuffers.uploadIndexedTriangleMesh(mesh),
+       meshHasVertexColors = mesh.hasVertexColors,
        renderedTriangleCount = mesh.triangleCount,
        renderPipeline = gpu.gpuContext.createRenderPipeline(
          meshShaders.vertexShader,
@@ -49,6 +51,9 @@ final class FlutterGpuMeshRenderer implements MeshRenderer {
   final FlutterGpuAvailable availability;
   final FlutterGpuMeshShaders meshShaders;
   final FlutterGpuMeshBuffers meshBuffers;
+
+  /// Whether the uploaded mesh provides per-vertex RGBA colors.
+  final bool meshHasVertexColors;
   final gpu.RenderPipeline renderPipeline;
   final gpu.HostBuffer hostBuffer;
   final gpu.UniformSlot frameInfoUniformSlot;
@@ -177,7 +182,10 @@ final class FlutterGpuMeshRenderer implements MeshRenderer {
     );
     final materialInfoBufferView = hostBuffer.emplace(
       ByteData.sublistView(
-        buildMaterialInfoUniformValues(frameParameters.style),
+        buildMaterialInfoUniformValues(
+          frameParameters.style,
+          meshHasVertexColors: meshHasVertexColors,
+        ),
       ),
     );
 
@@ -294,8 +302,21 @@ final class FlutterGpuMeshRenderer implements MeshRenderer {
       ..setRange(16, 32, cameraMatrices.viewMatrix.storage);
   }
 
-  static Float32List buildMaterialInfoUniformValues(MeshViewerStyle style) {
+  /// Builds the `MaterialInfo` uniform values for [style] and the supplied
+  /// mesh color capability.
+  ///
+  /// Uniform slot 9, the tenth value, is `1` when
+  /// [MeshVertexColorUsage] selects file vertex colors and `0` otherwise.
+  static Float32List buildMaterialInfoUniformValues(
+    MeshViewerStyle style, {
+    required bool meshHasVertexColors,
+  }) {
     final meshColor = style.meshColor;
+    final shouldUseFileVertexColors =
+        MeshVertexColorUsage.shouldUseFileVertexColors(
+          style,
+          meshHasVertexColors: meshHasVertexColors,
+        );
     return Float32List.fromList([
       meshColor.r,
       meshColor.g,
@@ -306,7 +327,7 @@ final class FlutterGpuMeshRenderer implements MeshRenderer {
       MeshLightingModel.specularStrength,
       MeshLightingModel.specularShininess,
       style.shadingMode == MeshShadingMode.flat ? 1 : 0,
-      0,
+      shouldUseFileVertexColors ? 1 : 0,
       0,
       0,
     ]);

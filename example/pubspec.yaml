@@ -19,3 +19,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/ceramic-pot-100mm.stl
+    - assets/ceramic-pot-100mm-vertex-colors.ply
+    - assets/ceramic-pot-100mm-face-colors.ply

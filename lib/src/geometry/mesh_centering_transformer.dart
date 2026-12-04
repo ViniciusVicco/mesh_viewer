@@ -25,12 +25,11 @@ final class MeshCenteringTransformer {
       centeredVertexPositions[positionOffset + 2] =
           vertexPositions[positionOffset + 2] - centerZ;
     }
-    return IndexedTriangleMesh(
+    return mesh.copyWith(
       vertexPositions: centeredVertexPositions,
-      triangleVertexIndices: mesh.triangleVertexIndices,
-      vertexNormals: mesh.vertexNormals,
-      boundingBox: AxisAlignedBoundingBox.enclosingPositions(
+      boundingBox: AxisAlignedBoundingBox.enclosingReferencedPositions(
         centeredVertexPositions,
+        mesh.triangleVertexIndices,
       ),
       originalCenterX: mesh.originalCenterX + centerX,
       originalCenterY: mesh.originalCenterY + centerY,

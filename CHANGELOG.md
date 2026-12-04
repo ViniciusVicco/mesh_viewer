@@ -1,5 +1,12 @@
-## 0.1.0
 # Changelog
+
+## 0.2.0
+
+- Added ASCII and binary PLY input support.
+- Added vertex and face color support for PLY files.
+- Added `MeshColorSource` for selecting style or file colors.
+- Added `MeshFileColorKind` for reporting detected file color data.
+- Added `MeshViewerLoadedInformation.fileColorKind`.
 
 ## 0.1.2
 

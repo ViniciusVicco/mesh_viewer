@@ -5,12 +5,14 @@ import 'package:mesh_viewer/src/rendering/canvas/depth_sorted_triangle_batch_bui
 import 'package:mesh_viewer/src/rendering/mesh_frame_parameters.dart';
 import 'package:mesh_viewer/src/rendering/mesh_renderer.dart';
 import 'package:mesh_viewer/src/rendering/mesh_renderer_kind.dart';
+import 'package:mesh_viewer/src/rendering/mesh_vertex_color_usage.dart';
 
 final class CanvasMeshRenderer implements MeshRenderer {
   CanvasMeshRenderer({
     required IndexedTriangleMesh mesh,
     this.kind = MeshRendererKind.canvas,
-  }) : depthSortedTriangleBatchBuilder = DepthSortedTriangleBatchBuilder(
+  }) : mesh = mesh,
+       depthSortedTriangleBatchBuilder = DepthSortedTriangleBatchBuilder(
          mesh: mesh,
        ),
        renderedTriangleCount = mesh.triangleCount;
@@ -21,6 +23,7 @@ final class CanvasMeshRenderer implements MeshRenderer {
   @override
   final int renderedTriangleCount;
 
+  final IndexedTriangleMesh mesh;
   final DepthSortedTriangleBatchBuilder depthSortedTriangleBatchBuilder;
 
   @override
@@ -39,6 +42,10 @@ final class CanvasMeshRenderer implements MeshRenderer {
       logicalViewportHeight: logicalViewportSize.height,
       meshColorArgb: style.meshColor.toARGB32(),
       shadingMode: style.shadingMode,
+      useFileVertexColors: MeshVertexColorUsage.shouldUseFileVertexColors(
+        style,
+        meshHasVertexColors: mesh.hasVertexColors,
+      ),
     );
     if (depthSortedTriangleBatch.triangleCount == 0) return;
     final triangleVertices = ui.Vertices.raw(

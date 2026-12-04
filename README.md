@@ -1,7 +1,6 @@
 # mesh_viewer
-# mesh_viewer
 
-Native Flutter 3D mesh viewer for STL files.
+Native Flutter 3D mesh viewer for STL and PLY files.
 
 The package renders with Flutter GPU first. It falls back to Canvas when GPU rendering is unavailable or fails.
 
@@ -29,11 +28,26 @@ This keeps the package small and easy to maintain.
 
 ## Supported input
 
-The current release supports binary and ASCII STL.
+The current release supports binary and ASCII STL, and ASCII and binary PLY.
 
 The source can be provided by the app as bytes or a path.
 
 The package does not choose or resolve files.
+
+## Colors
+
+`MeshColorSource` controls where the viewer gets its base color:
+
+- `styleColor` always uses `MeshViewerStyle.meshColor`.
+- `fileColorsWithStyleFallback` uses colors stored in the file when present and falls back to `MeshViewerStyle.meshColor` otherwise.
+
+`MeshFileColorKind` identifies color data detected in a loaded file:
+
+- `none` when no supported color data is present.
+- `vertexColors` when the file stores one color per vertex.
+- `faceColors` when the file stores one color per triangle.
+
+The detected value is available through `MeshViewerLoadedInformation.fileColorKind`.
 
 ## Basic example
 
@@ -195,7 +209,7 @@ The example uses no FilePicker.
 
 The package keeps format reading behind internal reader interfaces.
 
-Future readers can add formats such as `.ply`, `.3MF`, `.obj` and `.off`.
+Future readers can add formats such as `.3MF`, `.obj` and `.off`.
 
 Community suggestions can guide future format support.
 

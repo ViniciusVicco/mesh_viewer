@@ -1,5 +1,6 @@
 import 'package:mesh_viewer/src/failures/mesh_viewer_failure.dart';
 import 'package:mesh_viewer/src/geometry/axis_aligned_bounding_box.dart';
+import 'package:mesh_viewer/src/geometry/mesh_file_color_kind.dart';
 import 'package:mesh_viewer/src/rendering/mesh_renderer_kind.dart';
 
 /// Current loading state of a [MeshViewer].
@@ -47,6 +48,7 @@ final class MeshViewerLoadedInformation {
     required this.rendererKind,
     required this.loadDuration,
     required this.originalBoundingBox,
+    this.fileColorKind = MeshFileColorKind.none,
   });
 
   /// Triangle count in the source file.
@@ -66,4 +68,7 @@ final class MeshViewerLoadedInformation {
 
   /// Bounds measured in the original file coordinates.
   final AxisAlignedBoundingBox originalBoundingBox;
+
+  /// Color storage detected in the source file.
+  final MeshFileColorKind fileColorKind;
 }

@@ -54,6 +54,11 @@ final class VertexClusteringMeshSimplifier {
   ) {
     final vertexPositions = mesh.vertexPositions;
     final vertexCount = mesh.vertexCount;
+    final sourceTriangleVertexIndices = mesh.triangleVertexIndices;
+    final referencedVertex = Uint8List(vertexCount);
+    for (final sourceVertex in sourceTriangleVertexIndices) {
+      referencedVertex[sourceVertex] = 1;
+    }
     final boundingBox = mesh.boundingBox;
     final inverseCellSize = 1 / cellSize;
 
@@ -66,6 +71,10 @@ final class VertexClusteringMeshSimplifier {
       ..fillRange(0, hashTableLength, emptyHashTableSlot);
     final clusterCellKeys = Int32List(vertexCount * 3);
     final clusterPositionSums = Float64List(vertexCount * 3);
+    final sourceVertexColorsRgba = mesh.vertexColorsRgba;
+    final clusterColorSums = sourceVertexColorsRgba == null
+        ? null
+        : Int64List(vertexCount * IndexedTriangleMesh.colorChannelCount);
     final clusterVertexCounts = Int32List(vertexCount);
     final vertexClusterIndices = Int32List(vertexCount);
     var clusterCount = 0;
@@ -75,6 +84,7 @@ final class VertexClusteringMeshSimplifier {
       vertexIndex < vertexCount;
       vertexIndex++, positionOffset += 3
     ) {
+      if (referencedVertex[vertexIndex] == 0) continue;
       final x = vertexPositions[positionOffset];
       final y = vertexPositions[positionOffset + 1];
       final z = vertexPositions[positionOffset + 2];
@@ -110,10 +120,27 @@ final class VertexClusteringMeshSimplifier {
       clusterPositionSums[clusterIndex * 3] += x;
       clusterPositionSums[clusterIndex * 3 + 1] += y;
       clusterPositionSums[clusterIndex * 3 + 2] += z;
+      if (clusterColorSums != null && sourceVertexColorsRgba != null) {
+        final clusterColorOffset =
+            clusterIndex * IndexedTriangleMesh.colorChannelCount;
+        final vertexColorOffset =
+            vertexIndex * IndexedTriangleMesh.colorChannelCount;
+        for (
+          var channel = 0;
+          channel < IndexedTriangleMesh.colorChannelCount;
+          channel++
+        ) {
+          clusterColorSums[clusterColorOffset + channel] +=
+              sourceVertexColorsRgba[vertexColorOffset + channel];
+        }
+      }
       clusterVertexCounts[clusterIndex]++;
     }
 
     final clusterPositions = Float32List(clusterCount * 3);
+    final clusterColorsRgba = clusterColorSums == null
+        ? null
+        : Uint8List(clusterCount * IndexedTriangleMesh.colorChannelCount);
     for (var clusterIndex = 0; clusterIndex < clusterCount; clusterIndex++) {
       final memberCount = clusterVertexCounts[clusterIndex];
       final offset = clusterIndex * 3;
@@ -122,10 +149,21 @@ final class VertexClusteringMeshSimplifier {
           clusterPositionSums[offset + 1] / memberCount;
       clusterPositions[offset + 2] =
           clusterPositionSums[offset + 2] / memberCount;
+      if (clusterColorsRgba != null) {
+        final colorOffset =
+            clusterIndex * IndexedTriangleMesh.colorChannelCount;
+        for (
+          var channel = 0;
+          channel < IndexedTriangleMesh.colorChannelCount;
+          channel++
+        ) {
+          clusterColorsRgba[colorOffset + channel] =
+              (clusterColorSums![colorOffset + channel] / memberCount).round();
+        }
+      }
     }
 
-    final sourceTriangleVertexIndices = mesh.triangleVertexIndices;
-    final keptTriangleVertexIndices = Uint32List(
+    final allKeptTriangleVertexIndices = Uint32List(
       sourceTriangleVertexIndices.length,
     );
     var keptIndexCount = 0;
@@ -145,18 +183,23 @@ final class VertexClusteringMeshSimplifier {
           secondCluster == thirdCluster ||
           firstCluster == thirdCluster;
       if (collapsedIntoLineOrPoint) continue;
-      keptTriangleVertexIndices[keptIndexCount++] = firstCluster;
-      keptTriangleVertexIndices[keptIndexCount++] = secondCluster;
-      keptTriangleVertexIndices[keptIndexCount++] = thirdCluster;
+      allKeptTriangleVertexIndices[keptIndexCount++] = firstCluster;
+      allKeptTriangleVertexIndices[keptIndexCount++] = secondCluster;
+      allKeptTriangleVertexIndices[keptIndexCount++] = thirdCluster;
     }
 
+    final keptTriangleVertexIndices = allKeptTriangleVertexIndices.sublist(
+      0,
+      keptIndexCount,
+    );
     return IndexedTriangleMesh(
       vertexPositions: clusterPositions,
-      triangleVertexIndices: keptTriangleVertexIndices.sublist(
-        0,
-        keptIndexCount,
+      triangleVertexIndices: keptTriangleVertexIndices,
+      vertexColorsRgba: clusterColorsRgba,
+      boundingBox: AxisAlignedBoundingBox.enclosingReferencedPositions(
+        clusterPositions,
+        keptTriangleVertexIndices,
       ),
-      boundingBox: AxisAlignedBoundingBox.enclosingPositions(clusterPositions),
       originalCenterX: mesh.originalCenterX,
       originalCenterY: mesh.originalCenterY,
       originalCenterZ: mesh.originalCenterZ,

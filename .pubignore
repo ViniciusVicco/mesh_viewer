@@ -1,0 +1,8 @@
+build/
+.dart_tool/
+pubspec.lock
+.pub/
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+docs/superpowers/
