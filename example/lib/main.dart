@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mesh_viewer/mesh_viewer.dart';
@@ -33,6 +34,8 @@ class _BasicMeshViewerPageState extends State<BasicMeshViewerPage>
   final MeshViewerController meshViewerController = MeshViewerController();
   _ExampleMeshKind selectedMeshKind = _ExampleMeshKind.stl;
   late Future<Uint8List> selectedMeshBytes = loadSelectedMeshBytes();
+  Uint8List? pickedPlyBytes;
+  String? pickedPlyFileName;
 
   String get selectedAssetPath => switch (selectedMeshKind) {
     _ExampleMeshKind.stl => 'assets/ceramic-pot-100mm.stl',
@@ -54,12 +57,45 @@ class _BasicMeshViewerPageState extends State<BasicMeshViewerPage>
     );
   }
 
+  Future<void> pickPlyFile() async {
+    final pickedFile = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['ply'],
+    );
+    if (!mounted || pickedFile == null) return;
+
+    try {
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted || bytes.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Não foi possível ler o arquivo PLY.')),
+          );
+        }
+        return;
+      }
+
+      meshViewerController.resetCameraForNewSource();
+      setState(() {
+        pickedPlyBytes = bytes;
+        pickedPlyFileName = pickedFile.name;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Falha ao ler o arquivo PLY: $error')),
+      );
+    }
+  }
+
   void selectMesh(_ExampleMeshKind meshKind) {
-    if (meshKind == selectedMeshKind) {
+    if (meshKind == selectedMeshKind && pickedPlyBytes == null) {
       return;
     }
     meshViewerController.resetCameraForNewSource();
     setState(() {
+      pickedPlyBytes = null;
+      pickedPlyFileName = null;
       selectedMeshKind = meshKind;
       selectedMeshBytes = loadSelectedMeshBytes();
     });
@@ -72,7 +108,7 @@ class _BasicMeshViewerPageState extends State<BasicMeshViewerPage>
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
             child: SegmentedButton<_ExampleMeshKind>(
               segments: const [
                 ButtonSegment(value: _ExampleMeshKind.stl, label: Text('STL')),
@@ -91,6 +127,14 @@ class _BasicMeshViewerPageState extends State<BasicMeshViewerPage>
               },
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton.icon(
+              onPressed: pickPlyFile,
+              icon: const Icon(Icons.upload_file),
+              label: const Text('Abrir arquivo .ply'),
+            ),
+          ),
           Expanded(
             child: FutureBuilder<Uint8List>(
               future: selectedMeshBytes,
@@ -99,13 +143,15 @@ class _BasicMeshViewerPageState extends State<BasicMeshViewerPage>
                   return Center(child: Text('${snapshot.error}'));
                 }
                 if (snapshot.connectionState != ConnectionState.done ||
-                    snapshot.data == null) {
+                    (snapshot.data == null && pickedPlyBytes == null)) {
                   return const Center(child: CircularProgressIndicator());
                 }
+                final meshBytes = pickedPlyBytes ?? snapshot.data!;
+                final fileName = pickedPlyFileName ?? selectedFileName;
                 return MeshViewer(
                   source: MeshViewerSource.fileBytes(
-                    snapshot.data!,
-                    fileName: selectedFileName,
+                    meshBytes,
+                    fileName: fileName,
                   ),
                   controller: meshViewerController,
                   delegate: this,
