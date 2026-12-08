@@ -16,6 +16,7 @@ import 'package:mesh_viewer/src/geometry/mesh_file_color_kind.dart';
 import 'package:mesh_viewer/src/geometry/mesh_centering_transformer.dart';
 import 'package:mesh_viewer/src/geometry/vertex_clustering_mesh_simplifier.dart';
 import 'package:mesh_viewer/src/loading/mesh_loading_result.dart';
+import 'package:mesh_viewer/src/scene/mesh_up_axis_detector.dart';
 
 final class MeshFileLoader {
   const MeshFileLoader({
@@ -172,6 +173,7 @@ final class MeshFileLoader {
     if (areaWeightedVertexNormals.totalSurfaceArea == 0) {
       throw const EmptyMeshFileFailure();
     }
+    final upAxisDetection = const MeshUpAxisDetector().detectUpAxis(readMesh);
     final vertexNormals =
         const FileVertexNormalValidator().normalizeWhenEveryNormalIsValid(
           readMesh.vertexNormals,
@@ -195,6 +197,7 @@ final class MeshFileLoader {
       mesh: displayedMesh,
       sourceTriangleCount: readMesh.triangleCount,
       fileColorKind: fileColorKind,
+      upAxisDetection: upAxisDetection,
       processingDuration: processingStopwatch.elapsed,
     );
   }

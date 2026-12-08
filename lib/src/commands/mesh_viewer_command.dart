@@ -99,3 +99,13 @@ final class ShowStandardCameraViewCommand extends MeshViewerCommand {
   /// Standard view to show.
   final MeshViewerStandardCameraView standardCameraView;
 }
+
+/// Switches the scene between the file's Y axis and Z axis pointing up.
+///
+/// Sets the override to the opposite of the current effective axis. The
+/// override lasts until the source changes or the style's up axis changes.
+/// The viewer resets the camera when the effective axis changes.
+final class ToggleUpAxisCommand extends MeshViewerCommand {
+  /// Creates a toggle-up-axis command.
+  const ToggleUpAxisCommand();
+}

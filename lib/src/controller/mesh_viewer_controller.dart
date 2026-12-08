@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:mesh_viewer/src/camera/orbit_camera_limits.dart';
 import 'package:mesh_viewer/src/camera/orbit_camera_orbit.dart';
 import 'package:mesh_viewer/src/camera/orbit_camera_step_sizes.dart';
@@ -6,6 +9,7 @@ import 'package:mesh_viewer/src/commands/mesh_viewer_command.dart';
 import 'package:mesh_viewer/src/commands/mesh_viewer_standard_camera_view.dart';
 import 'package:mesh_viewer/src/controller/mesh_viewer_load_state.dart';
 import 'package:mesh_viewer/src/delegate/mesh_viewer_delegate.dart';
+import 'package:mesh_viewer/src/scene/mesh_up_axis.dart';
 
 /// Controls camera state and commands for a [MeshViewer].
 class MeshViewerController extends ChangeNotifier {
@@ -41,6 +45,26 @@ class MeshViewerController extends ChangeNotifier {
   VoidCallback? _cancelTransition;
   VoidCallback? _stopInertia;
   Object? _cameraDriverOwner;
+  double? _sceneMaximumPhiDegrees;
+  MeshUpAxis? _upAxisOverride;
+  MeshUpAxis? _lastDrawnEffectiveUpAxis;
+  bool _isDisposed = false;
+
+  /// Camera limits after applying any maximum vertical angle imposed by the
+  /// scene, such as while the ground is visible.
+  OrbitCameraLimits get effectiveCameraLimits {
+    final sceneMaximumPhiDegrees = _sceneMaximumPhiDegrees;
+    if (sceneMaximumPhiDegrees == null) return cameraLimits;
+    return OrbitCameraLimits(
+      minimumPhiDegrees: cameraLimits.minimumPhiDegrees,
+      maximumPhiDegrees: math.max(
+        cameraLimits.minimumPhiDegrees,
+        math.min(cameraLimits.maximumPhiDegrees, sceneMaximumPhiDegrees),
+      ),
+      minimumRadiusPercent: cameraLimits.minimumRadiusPercent,
+      maximumRadiusPercent: cameraLimits.maximumRadiusPercent,
+    );
+  }
 
   /// Current orbit rendered by the viewer.
   OrbitCameraOrbit get cameraOrbit => _cameraOrbit;
@@ -58,6 +82,13 @@ class MeshViewerController extends ChangeNotifier {
 
   /// Current loading state.
   MeshViewerLoadState get loadState => _loadState;
+
+  /// Up axis chosen with [ToggleUpAxisCommand], or null when none is active.
+  ///
+  /// Always [MeshUpAxis.y] or [MeshUpAxis.z] when set. It wins over the style
+  /// and over the detection. A new source and a change of the style's up axis
+  /// clear it.
+  MeshUpAxis? get upAxisOverride => _upAxisOverride;
 
   /// Executes a typed camera command.
   bool execute(MeshViewerCommand command) {
@@ -77,6 +108,7 @@ class MeshViewerController extends ChangeNotifier {
 
     _resolveCommand(command);
     delegate?.onMeshViewerCommandExecuted(command);
+    if (command is ToggleUpAxisCommand) return true;
     if (_loadState is MeshViewerLoadedState) {
       requestTransition();
     } else {
@@ -113,6 +145,24 @@ class MeshViewerController extends ChangeNotifier {
     _stopInertia = null;
   }
 
+  /// Applies or clears the maximum vertical orbit angle imposed by the scene.
+  ///
+  /// Called by [MeshViewer]; apps should not call this. The widget overwrites
+  /// the value on every attach and every ground toggle.
+  ///
+  /// The current and goal orbits are clamped at once. Listeners are notified
+  /// only when the current orbit changes, after the frame when called while
+  /// the framework is building, laying out or painting.
+  void applyMeshViewerSceneMaximumPhiDegrees(double? maximumPhiDegrees) {
+    _sceneMaximumPhiDegrees = maximumPhiDegrees;
+    final limits = effectiveCameraLimits;
+    final clampedCameraOrbit = _cameraOrbit.clampedToLimits(limits);
+    final hasOrbitChanged = _cameraOrbit != clampedCameraOrbit;
+    _cameraOrbit = clampedCameraOrbit;
+    _goalCameraOrbit = _goalCameraOrbit.clampedToLimits(limits);
+    if (hasOrbitChanged) _notifyListenersNowOrAfterFrame();
+  }
+
   void attachMeshViewerDelegate(MeshViewerDelegate delegate) {
     _meshViewerDelegate = delegate;
   }
@@ -125,7 +175,9 @@ class MeshViewerController extends ChangeNotifier {
     OrbitCameraOrbit cameraOrbit,
     ({double x, double y, double z})? cameraTarget,
   ) {
-    final clampedCameraOrbit = cameraOrbit.clampedToLimits(cameraLimits);
+    final clampedCameraOrbit = cameraOrbit.clampedToLimits(
+      effectiveCameraLimits,
+    );
     final hasOrbitChanged = _cameraOrbit != clampedCameraOrbit;
     final hasTargetChanged = _cameraTargetInFileCoordinates != cameraTarget;
     if (!hasOrbitChanged && !hasTargetChanged) return;
@@ -134,16 +186,52 @@ class MeshViewerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clears the up axis override and resets the camera for a new source.
+  ///
+  /// Called by [MeshViewer]; apps should not call this.
   void resetCameraForNewSource() {
+    _lastDrawnEffectiveUpAxis = null;
+    clearUpAxisOverrideFromMeshViewer();
+    _resetCameraOrbitAndTarget();
+  }
+
+  /// Resets the camera after the scene frame changed, keeping the up axis
+  /// override.
+  ///
+  /// Called by [MeshViewer]; apps should not call this.
+  void resetCameraForUpAxisChange() => _resetCameraOrbitAndTarget();
+
+  /// Records the up axis the viewer draws, so [ToggleUpAxisCommand] can pick
+  /// the opposite one.
+  ///
+  /// Called by [MeshViewer]; apps should not call this.
+  void updateEffectiveUpAxisFromMeshViewer(MeshUpAxis effectiveUpAxis) {
+    _lastDrawnEffectiveUpAxis = effectiveUpAxis;
+  }
+
+  /// Clears [upAxisOverride].
+  ///
+  /// Called by [MeshViewer]; apps should not call this. Listeners are
+  /// notified only when an override was active, after the frame when called
+  /// while the framework is building, laying out or painting.
+  void clearUpAxisOverrideFromMeshViewer() {
+    if (_upAxisOverride == null) return;
+    _upAxisOverride = null;
+    _notifyListenersNowOrAfterFrame();
+  }
+
+  void _resetCameraOrbitAndTarget() {
     _cancelTransition?.call();
-    final resetOrbit = initialCameraOrbit.clampedToLimits(cameraLimits);
+    final resetOrbit = initialCameraOrbit.clampedToLimits(
+      effectiveCameraLimits,
+    );
     final hasOrbitChanged = _cameraOrbit != resetOrbit;
     final hasTargetChanged = _cameraTargetInFileCoordinates != null;
     _cameraOrbit = resetOrbit;
     _goalCameraOrbit = resetOrbit;
     _cameraTargetInFileCoordinates = null;
     _goalCameraTargetInFileCoordinates = null;
-    if (hasOrbitChanged || hasTargetChanged) notifyListeners();
+    if (hasOrbitChanged || hasTargetChanged) _notifyListenersNowOrAfterFrame();
   }
 
   /// Sets an orbit immediately, cancelling transitions.
@@ -157,7 +245,7 @@ class MeshViewerController extends ChangeNotifier {
       thetaDegrees: thetaDegrees,
       phiDegrees: phiDegrees,
       radiusPercent: radiusPercent,
-    ).clampedToLimits(cameraLimits);
+    ).clampedToLimits(effectiveCameraLimits);
     final hasChanged = _cameraOrbit != requestedCameraOrbit;
     _cameraOrbit = requestedCameraOrbit;
     _goalCameraOrbit = requestedCameraOrbit;
@@ -225,6 +313,23 @@ class MeshViewerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
+  }
+
+  void _notifyListenersNowOrAfterFrame() {
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      notifyListeners();
+      return;
+    }
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!_isDisposed) notifyListeners();
+    });
+  }
+
   void _resolveCommand(MeshViewerCommand command) {
     switch (command) {
       case RotateCameraByStepCommand():
@@ -238,8 +343,14 @@ class MeshViewerController extends ChangeNotifier {
         _goalCameraTargetInFileCoordinates = null;
       case ShowStandardCameraViewCommand(:final standardCameraView):
         _goalCameraOrbit = _resolveStandardCameraView(standardCameraView);
+      case ToggleUpAxisCommand():
+        _upAxisOverride =
+            (_lastDrawnEffectiveUpAxis ?? MeshUpAxis.y) == MeshUpAxis.y
+            ? MeshUpAxis.z
+            : MeshUpAxis.y;
+        _notifyListenersNowOrAfterFrame();
     }
-    _goalCameraOrbit = _goalCameraOrbit.clampedToLimits(cameraLimits);
+    _goalCameraOrbit = _goalCameraOrbit.clampedToLimits(effectiveCameraLimits);
   }
 
   void _resolveRotationCommand(RotateCameraByStepCommand command) {
@@ -280,8 +391,10 @@ class MeshViewerController extends ChangeNotifier {
       MeshViewerStandardCameraView.bottom => _goalCameraOrbit.thetaDegrees,
     };
     final phiDegrees = switch (standardCameraView) {
-      MeshViewerStandardCameraView.top => cameraLimits.minimumPhiDegrees,
-      MeshViewerStandardCameraView.bottom => cameraLimits.maximumPhiDegrees,
+      MeshViewerStandardCameraView.top =>
+        effectiveCameraLimits.minimumPhiDegrees,
+      MeshViewerStandardCameraView.bottom =>
+        effectiveCameraLimits.maximumPhiDegrees,
       _ => 90.0,
     };
     return _withNearestEquivalentTheta(

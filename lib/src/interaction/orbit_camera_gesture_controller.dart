@@ -13,8 +13,11 @@ final class OrbitCameraGestureController {
     required TickerProvider tickerProvider,
     required this.readViewportLogicalSize,
     required this.readCurrentCameraMatrices,
-    required this.readMeshCenterInFileCoordinates,
+    required this.readDefaultCameraTargetInFileCoordinates,
+    this.constrainPannedCameraTargetInFileCoordinates,
     this.onGestureStart,
+    this.onGestureFirstUpdate,
+    this.onCameraInteractionSettled,
   }) {
     inertiaTicker = tickerProvider.createTicker(handleInertiaTick);
   }
@@ -26,8 +29,22 @@ final class OrbitCameraGestureController {
   final Size Function() readViewportLogicalSize;
   final OrbitCameraMatrices? Function() readCurrentCameraMatrices;
   final ({double x, double y, double z}) Function()
-  readMeshCenterInFileCoordinates;
+  readDefaultCameraTargetInFileCoordinates;
+
+  /// Adjusts a panned target before it is applied, for example to keep the
+  /// camera above the ground.
+  final ({double x, double y, double z}) Function(
+    ({double x, double y, double z}) pannedCameraTarget,
+  )?
+  constrainPannedCameraTargetInFileCoordinates;
   final VoidCallback? onGestureStart;
+
+  /// Called on the first scale update of each gesture, so a plain tap does not
+  /// count as camera movement.
+  final VoidCallback? onGestureFirstUpdate;
+
+  /// Called when a gesture ends without inertia, or when inertia stops.
+  final VoidCallback? onCameraInteractionSettled;
 
   late final Ticker inertiaTicker;
   OrbitCameraInertiaSimulation? activeInertiaSimulation;
@@ -35,6 +52,7 @@ final class OrbitCameraGestureController {
   double previousGestureScale = 1;
   int previousGesturePointerCount = 0;
   bool lastGestureUpdateWasSingleFingerOrbit = false;
+  bool hasGestureReceivedUpdate = false;
 
   double get orbitDegreesPerLogicalPixel {
     final viewportLogicalSize = readViewportLogicalSize();
@@ -47,14 +65,19 @@ final class OrbitCameraGestureController {
   }
 
   void handleScaleStart(ScaleStartDetails details) {
-    onGestureStart?.call();
     stopInertia();
+    onGestureStart?.call();
+    hasGestureReceivedUpdate = false;
     previousGestureScale = 1;
     previousGesturePointerCount = details.pointerCount;
     lastGestureUpdateWasSingleFingerOrbit = false;
   }
 
   void handleScaleUpdate(ScaleUpdateDetails details) {
+    if (!hasGestureReceivedUpdate) {
+      hasGestureReceivedUpdate = true;
+      onGestureFirstUpdate?.call();
+    }
     if (details.pointerCount != previousGesturePointerCount) {
       previousGestureScale = details.scale;
       previousGesturePointerCount = details.pointerCount;
@@ -76,7 +99,10 @@ final class OrbitCameraGestureController {
   }
 
   void handleScaleEnd(ScaleEndDetails details) {
-    if (!lastGestureUpdateWasSingleFingerOrbit) return;
+    if (!lastGestureUpdateWasSingleFingerOrbit) {
+      onCameraInteractionSettled?.call();
+      return;
+    }
     final releaseVelocity = details.velocity.pixelsPerSecond;
     final degreesPerLogicalPixel = orbitDegreesPerLogicalPixel;
     final thetaVelocityDegreesPerSecond =
@@ -87,7 +113,10 @@ final class OrbitCameraGestureController {
       thetaVelocityDegreesPerSecond * thetaVelocityDegreesPerSecond +
           phiVelocityDegreesPerSecond * phiVelocityDegreesPerSecond,
     );
-    if (releaseSpeed < minimumInertiaStartSpeedDegreesPerSecond) return;
+    if (releaseSpeed < minimumInertiaStartSpeedDegreesPerSecond) {
+      onCameraInteractionSettled?.call();
+      return;
+    }
     activeInertiaSimulation = OrbitCameraInertiaSimulation(
       initialThetaVelocityDegreesPerSecond: thetaVelocityDegreesPerSecond,
       initialPhiVelocityDegreesPerSecond: phiVelocityDegreesPerSecond,
@@ -126,11 +155,19 @@ final class OrbitCameraGestureController {
     final upAmount = logicalPixelDelta.dy * modelUnitsPerLogicalPixel;
     final currentTarget =
         meshViewerController.cameraTargetInFileCoordinates ??
-        readMeshCenterInFileCoordinates();
+        readDefaultCameraTargetInFileCoordinates();
+    final pannedTarget = (
+      x: currentTarget.x + rightX * rightAmount + upX * upAmount,
+      y: currentTarget.y + rightY * rightAmount + upY * upAmount,
+      z: currentTarget.z + rightZ * rightAmount + upZ * upAmount,
+    );
+    final constrainedTarget =
+        constrainPannedCameraTargetInFileCoordinates?.call(pannedTarget) ??
+        pannedTarget;
     meshViewerController.setCameraTarget(
-      currentTarget.x + rightX * rightAmount + upX * upAmount,
-      currentTarget.y + rightY * rightAmount + upY * upAmount,
-      currentTarget.z + rightZ * rightAmount + upZ * upAmount,
+      constrainedTarget.x,
+      constrainedTarget.y,
+      constrainedTarget.z,
     );
   }
 
@@ -162,8 +199,10 @@ final class OrbitCameraGestureController {
   }
 
   void stopInertia() {
+    final inertiaWasActive = activeInertiaSimulation != null;
     activeInertiaSimulation = null;
     if (inertiaTicker.isActive) inertiaTicker.stop();
+    if (inertiaWasActive) onCameraInteractionSettled?.call();
   }
 
   void dispose() {
