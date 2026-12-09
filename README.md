@@ -129,6 +129,88 @@ It can also veto commands without adding app dependencies.
 
 The default steps are five degrees for rotation and ten percent for zoom.
 
+## Scene anchor
+
+`MeshSceneAnchorStyle` adds spatial references around the mesh. It lives in `MeshViewerStyle.sceneAnchor`. Every option is off by default, so the viewer looks and behaves as in `0.2.0`.
+
+```dart
+MeshViewer(
+  source: meshSource,
+  style: MeshViewerStyle(
+    sceneAnchor: MeshSceneAnchorStyle(
+      upAxis: MeshUpAxis.y, // y | z | automatic
+      rotationPivot: MeshRotationPivot.center, // center | bottomCenter
+      showGroundGrid: false,
+      showGroundShadow: false,
+      showAxisGizmo: false,
+      showRotationPivotMarker: false,
+      groundGridColor: Color(0x33FFFFFF),
+      groundShadowColor: Color(0x55000000),
+      axisGizmoAlignment: Alignment.bottomLeft,
+    ),
+  ),
+)
+```
+
+- `upAxis` selects the file axis that points up in the scene. `automatic` lets the viewer pick `y` or `z` from the mesh (see [Automatic up axis](#automatic-up-axis)).
+- `rotationPivot` selects the point the camera orbits: the box center or the center of the base.
+- The ground sits at the lowest point of the model along the up axis. It does not move with pan.
+- The axis gizmo labels the axes of the file, colored X red, Y green and Z blue.
+- The pivot marker shows while the camera moves and hides 400 ms after it stops. Camera commands do not show it.
+- Changing `upAxis` or `rotationPivot` with a mesh loaded resets the camera and does not reload the mesh.
+- `MeshViewerController.captureCurrentFrameAsPngBytes` includes background, ground and gizmo. It leaves out the pivot marker.
+
+### Ground and camera limit
+
+The ground is visible when `showGroundGrid` or `showGroundShadow` is true. While it is visible, the vertical orbit angle is limited to 88 degrees, so the camera never goes below the ground. The `bottom` camera command stops at this limit too.
+
+`showAxisGizmo` and `showRotationPivotMarker` alone do not change the camera limits. Without the ground, the limits are the same as in `0.2.0`.
+
+### Z-up files
+
+3D printing STL files usually have Z pointing up. With the default `MeshUpAxis.y` they appear lying down and the orbit looks like it tumbles. Set `upAxis: MeshUpAxis.z` to rotate the model so the file Z axis points up. Coordinates in the public API, such as `MeshViewerController.setCameraTarget`, stay in file space.
+
+### Automatic up axis
+
+With `upAxis: MeshUpAxis.automatic` the viewer guesses which file axis points up from the mesh's flat base. The detection runs on the full mesh while the file is read, whatever `upAxis` is. Only the file's Y and Z axes are candidates.
+
+| Step | Rule |
+|---|---|
+| Base tolerance | 0.5% of the box height on the axis, at least `1e-6` times the box diagonal |
+| Flat-base triangle | All 3 vertices within the tolerance of the box minimum on the axis, and the absolute normal component on that axis at least 0.9 |
+| Flat-base area | Sum of the areas of the flat-base triangles, per axis |
+| Winner | The axis with the larger flat-base area |
+| Confidence | `(winnerArea - otherArea) / winnerArea`, or `0` when both areas are `0` |
+| Confident | Confidence at least 0.5 and winner area at least 1% of the box face area under that axis |
+
+When the detection is not confident, for example with a cube or a sphere, the effective axis is `y`.
+
+The detector compares flat areas, so a flat side larger than the base can win, even with confidence. Examples are tall boxes, pillars and flat-backed reliefs. When that happens, `ToggleUpAxisCommand` switches to the other axis.
+
+The effective axis is the first of these that applies:
+
+1. `MeshViewerController.upAxisOverride`, set by `ToggleUpAxisCommand`.
+2. When `upAxis` is `automatic`: the detected axis if the detection is confident, otherwise `y`.
+3. Otherwise: the `upAxis` of the style.
+
+`ToggleUpAxisCommand` sets the override to the opposite of the current effective axis, so it works whatever `upAxis` is. It passes through the delegate veto like other commands. The override is cleared when the source changes or when `sceneAnchor.upAxis` changes. A toggle before the mesh loads is kept and applies once the mesh appears. Before the first load, the toggle assumes the current axis is `y`. Changing the effective axis resets the camera and does not reload the mesh.
+
+```dart
+OutlinedButton(
+  onPressed: meshViewerController.callbackForCommand(
+    const ToggleUpAxisCommand(),
+  ),
+  child: const Text('Switch up axis'),
+)
+```
+
+`MeshViewerDelegate` reports the result after the frame, so calling `setState` inside the callbacks is safe:
+
+- `onUpAxisDetected(MeshUpAxisDetection detection)` runs once per loaded mesh, just before `onMeshLoaded`. `detection` has `detectedUpAxis`, `confidence` and `isConfident`.
+- `onEffectiveUpAxisChanged(MeshUpAxis effectiveUpAxis)` runs when a loaded mesh switches axis. It does not run for the initial load.
+
+`MeshViewerLoadedInformation.upAxisDetection` and `MeshViewerLoadedInformation.effectiveUpAxis` hold the detection and the initial effective axis. `effectiveUpAxis` is always `y` or `z`.
+
 ## Renderers
 
 | Preference | GPU available | GPU unavailable |

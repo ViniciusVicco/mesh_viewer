@@ -6,6 +6,7 @@ import 'package:vector_math/vector_math_64.dart';
 
 final class OrbitCameraMatrices {
   const OrbitCameraMatrices({
+    required this.sceneViewMatrix,
     required this.viewMatrix,
     required this.projectionMatrix,
     required this.viewProjectionMatrix,
@@ -20,6 +21,7 @@ final class OrbitCameraMatrices {
     required Vector3 targetPosition,
     required double boundingSphereRadius,
     required double viewportAspectRatio,
+    Matrix4? modelToSceneMatrix,
     OrbitCameraFraming framing = const OrbitCameraFraming(),
   }) {
     final framingDistance = framing.framingDistanceForBoundingSphere(
@@ -39,7 +41,7 @@ final class OrbitCameraMatrices {
           orbitDistance * cos(phiRadians),
           orbitDistance * sin(phiRadians) * cos(thetaRadians),
         );
-    final viewMatrix = makeViewMatrix(
+    final sceneViewMatrix = makeViewMatrix(
       eyePosition,
       targetPosition,
       Vector3(0, 1, 0),
@@ -55,6 +57,9 @@ final class OrbitCameraMatrices {
         orbitDistance +
         1.5 * boundingSphereRadius +
         targetDistanceFromModelCenter;
+    final viewMatrix = modelToSceneMatrix == null
+        ? sceneViewMatrix
+        : sceneViewMatrix * modelToSceneMatrix;
     final projectionMatrix = buildRightHandedZeroToOneDepthPerspectiveMatrix(
       verticalFieldOfViewRadians: framing.verticalFieldOfViewRadians,
       viewportAspectRatio: viewportAspectRatio,
@@ -62,6 +67,7 @@ final class OrbitCameraMatrices {
       farPlaneDistance: farPlaneDistance,
     );
     return OrbitCameraMatrices(
+      sceneViewMatrix: sceneViewMatrix,
       viewMatrix: viewMatrix,
       projectionMatrix: projectionMatrix,
       viewProjectionMatrix: projectionMatrix * viewMatrix,
@@ -74,7 +80,12 @@ final class OrbitCameraMatrices {
 
   static const double minimumSafePhiRadians = 1e-4;
 
+  /// Transform from scene space to view space.
+  final Matrix4 sceneViewMatrix;
+
+  /// Transform from model space to view space.
   final Matrix4 viewMatrix;
+
   final Matrix4 projectionMatrix;
   final Matrix4 viewProjectionMatrix;
   final Vector3 eyePosition;

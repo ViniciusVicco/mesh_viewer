@@ -2,6 +2,8 @@ import 'package:mesh_viewer/src/failures/mesh_viewer_failure.dart';
 import 'package:mesh_viewer/src/geometry/axis_aligned_bounding_box.dart';
 import 'package:mesh_viewer/src/geometry/mesh_file_color_kind.dart';
 import 'package:mesh_viewer/src/rendering/mesh_renderer_kind.dart';
+import 'package:mesh_viewer/src/scene/mesh_up_axis.dart';
+import 'package:mesh_viewer/src/scene/mesh_up_axis_detection.dart';
 
 /// Current loading state of a [MeshViewer].
 sealed class MeshViewerLoadState {
@@ -49,6 +51,8 @@ final class MeshViewerLoadedInformation {
     required this.loadDuration,
     required this.originalBoundingBox,
     this.fileColorKind = MeshFileColorKind.none,
+    this.upAxisDetection = MeshUpAxisDetection.notDetected,
+    this.effectiveUpAxis = MeshUpAxis.y,
   });
 
   /// Triangle count in the source file.
@@ -71,4 +75,11 @@ final class MeshViewerLoadedInformation {
 
   /// Color storage detected in the source file.
   final MeshFileColorKind fileColorKind;
+
+  /// Result of the up-axis detection on the loaded mesh.
+  final MeshUpAxisDetection upAxisDetection;
+
+  /// File axis drawn as up when the first frame was ready. Always
+  /// [MeshUpAxis.y] or [MeshUpAxis.z].
+  final MeshUpAxis effectiveUpAxis;
 }

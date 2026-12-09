@@ -22,6 +22,12 @@ import 'package:mesh_viewer/src/rendering/mesh_renderer.dart';
 import 'package:mesh_viewer/src/rendering/mesh_renderer_kind.dart';
 import 'package:mesh_viewer/src/rendering/mesh_renderer_selector.dart';
 import 'package:mesh_viewer/src/rendering/mesh_viewer_style.dart';
+import 'package:mesh_viewer/src/scene/mesh_axis_gizmo_painter.dart';
+import 'package:mesh_viewer/src/scene/mesh_scene_anchor_style.dart';
+import 'package:mesh_viewer/src/scene/mesh_scene_frame.dart';
+import 'package:mesh_viewer/src/scene/mesh_scene_layer_painter.dart';
+import 'package:mesh_viewer/src/scene/mesh_up_axis.dart';
+import 'package:mesh_viewer/src/scene/mesh_up_axis_detection.dart';
 import 'package:mesh_viewer/src/widget/mesh_viewer_painter.dart';
 import 'package:mesh_viewer/src/widget/mesh_viewer_source.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
@@ -78,6 +84,11 @@ class MeshViewer extends StatefulWidget {
   final Widget Function(BuildContext context, MeshViewerFailure failure)?
   failureBuilder;
 
+  /// Time the rotation pivot marker stays visible after the camera settles.
+  static const Duration rotationPivotMarkerHideDelay = Duration(
+    milliseconds: 400,
+  );
+
   @override
   State<MeshViewer> createState() => _MeshViewerState();
 }
@@ -88,12 +99,19 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
   late OrbitCameraTransition orbitCameraTransition;
   MeshViewerController? cameraDriverController;
   MeshViewerDelegate? delegateAttachedToController;
+  final ValueNotifier<bool> rotationPivotMarkerVisibility = ValueNotifier(
+    false,
+  );
+  Timer? rotationPivotMarkerHideTimer;
   int meshLoadGeneration = 0;
   MeshViewerLoadState currentLoadState = const MeshViewerIdleState();
   IndexedTriangleMesh? loadedMesh;
+  MeshSceneFrame? loadedMeshSceneFrame;
   MeshRenderer? activeMeshRenderer;
   int loadedSourceTriangleCount = 0;
   MeshFileColorKind loadedFileColorKind = MeshFileColorKind.none;
+  MeshUpAxisDetection loadedUpAxisDetection = MeshUpAxisDetection.notDetected;
+  MeshUpAxis? lastReportedEffectiveUpAxis;
   Stopwatch meshLoadStopwatch = Stopwatch();
   bool hasReportedMeshLoaded = false;
   bool flutterGpuRenderingFailedInCurrentLoad = false;
@@ -159,8 +177,37 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
         sourceChanged ||
         oldWidget.rendererPreference != widget.rendererPreference ||
         loadingLimitsChanged;
+    if (oldWidget.style.sceneAnchor.upAxis != widget.style.sceneAnchor.upAxis) {
+      effectiveMeshViewerController.clearUpAxisOverrideFromMeshViewer();
+    }
+    final loadedMeshForSceneFrame = sourceChanged ? null : loadedMesh;
+    final previousEffectiveUpAxis = loadedMeshSceneFrame?.upAxis;
+    final effectiveUpAxisChanged =
+        loadedMeshForSceneFrame != null &&
+        previousEffectiveUpAxis != null &&
+        previousEffectiveUpAxis != resolveEffectiveUpAxis();
+    final sceneFrameInputsChanged =
+        loadedMeshForSceneFrame != null &&
+        (effectiveUpAxisChanged ||
+            oldWidget.style.sceneAnchor.rotationPivot !=
+                widget.style.sceneAnchor.rotationPivot);
+    if (sceneFrameInputsChanged) {
+      loadedMeshSceneFrame = buildSceneFrameForMesh(loadedMeshForSceneFrame);
+    }
+    if (effectiveUpAxisChanged) reportEffectiveUpAxisChangeAfterFrame();
     if (sourceChanged) {
       effectiveMeshViewerController.resetCameraForNewSource();
+    } else if (sceneFrameInputsChanged) {
+      effectiveMeshViewerController.resetCameraForUpAxisChange();
+    }
+    if (oldWidget.style.sceneAnchor.showRotationPivotMarker &&
+        !widget.style.sceneAnchor.showRotationPivotMarker) {
+      rotationPivotMarkerHideTimer?.cancel();
+      rotationPivotMarkerVisibility.value = false;
+    }
+    if (oldWidget.style.sceneAnchor.showsGround !=
+        widget.style.sceneAnchor.showsGround) {
+      applySceneMaximumPhiDegreesToController(effectiveMeshViewerController);
     }
     if (needsNewMesh) scheduleMicrotask(startLoadingMeshFromCurrentSource);
   }
@@ -174,9 +221,12 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
       frameCapturerRegisteredOnController,
     );
     orbitCameraGestureController.dispose();
+    rotationPivotMarkerHideTimer?.cancel();
+    rotationPivotMarkerVisibility.dispose();
     activeMeshRenderer?.dispose();
     activeMeshRenderer = null;
     loadedMesh = null;
+    loadedMeshSceneFrame = null;
     lastPaintedCameraMatrices = null;
     ownedMeshViewerController?.dispose();
     super.dispose();
@@ -184,31 +234,87 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
 
   Future<Uint8List?> captureCurrentFrameAsPngBytes() async {
     final mesh = loadedMesh;
+    final sceneFrame = loadedMeshSceneFrame;
     final meshRenderer = activeMeshRenderer;
     final logicalViewportSize = lastPaintedLogicalViewportSize;
     final hasPaintedFrame =
         mounted &&
         mesh != null &&
+        sceneFrame != null &&
         meshRenderer != null &&
         !logicalViewportSize.isEmpty;
     if (!hasPaintedFrame) return null;
     final frameParameters = buildFrameParametersForLogicalSize(
       mesh,
+      sceneFrame,
       logicalViewportSize,
       MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
     );
-    final capturedImage = await meshRenderer.renderMeshFrameToImage(
+    final capturedMeshImage = await meshRenderer.renderMeshFrameToImage(
+      frameParameters.withTransparentMeshBackground(),
+    );
+    if (capturedMeshImage == null) return null;
+    ui.Picture? composedPicture;
+    ui.Image? composedImage;
+    try {
+      composedPicture = composeCapturedSceneLayers(
+        frameParameters,
+        capturedMeshImage,
+      );
+      composedImage = await composedPicture.toImage(
+        frameParameters.physicalRenderWidth,
+        frameParameters.physicalRenderHeight,
+      );
+      final pngByteData = await composedImage.toByteData(
+        format: ui.ImageByteFormat.png,
+      );
+      return pngByteData?.buffer.asUint8List(
+        pngByteData.offsetInBytes,
+        pngByteData.lengthInBytes,
+      );
+    } finally {
+      composedImage?.dispose();
+      composedPicture?.dispose();
+      capturedMeshImage.dispose();
+    }
+  }
+
+  ui.Picture composeCapturedSceneLayers(
+    MeshFrameParameters frameParameters,
+    ui.Image capturedMeshImage,
+  ) {
+    final logicalViewportSize = frameParameters.logicalViewportSize;
+    final pictureRecorder = ui.PictureRecorder();
+    final pictureCanvas = Canvas(pictureRecorder);
+    pictureCanvas.scale(
+      frameParameters.physicalRenderWidth / logicalViewportSize.width,
+      frameParameters.physicalRenderHeight / logicalViewportSize.height,
+    );
+    MeshSceneLayerPainter.paintBackgroundAndGround(
+      pictureCanvas,
       frameParameters,
     );
-    if (capturedImage == null) return null;
-    final pngByteData = await capturedImage.toByteData(
-      format: ui.ImageByteFormat.png,
+    pictureCanvas.drawImageRect(
+      capturedMeshImage,
+      Rect.fromLTWH(
+        0,
+        0,
+        capturedMeshImage.width.toDouble(),
+        capturedMeshImage.height.toDouble(),
+      ),
+      Offset.zero & logicalViewportSize,
+      Paint(),
     );
-    capturedImage.dispose();
-    return pngByteData?.buffer.asUint8List(
-      pngByteData.offsetInBytes,
-      pngByteData.lengthInBytes,
-    );
+    final sceneAnchor = frameParameters.style.sceneAnchor;
+    if (sceneAnchor.showAxisGizmo) {
+      MeshAxisGizmoPainter.paintAxisGizmo(
+        pictureCanvas,
+        logicalViewportSize,
+        frameParameters.cameraMatrices.viewMatrix,
+        sceneAnchor.axisGizmoAlignment,
+      );
+    }
+    return pictureRecorder.endRecording();
   }
 
   void attachCameraController(MeshViewerController controller) {
@@ -216,9 +322,13 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
     orbitCameraTransition = OrbitCameraTransition(
       tickerProvider: this,
       controller: controller,
-      readCameraTargetCenter: readLoadedMeshCenterInFileCoordinates,
+      readCameraTargetCenter: readDefaultCameraTargetInFileCoordinates,
     );
     controller.addListener(handleCameraControllerChanged);
+    final drawnSceneFrame = loadedMeshSceneFrame;
+    if (drawnSceneFrame != null) {
+      controller.updateEffectiveUpAxisFromMeshViewer(drawnSceneFrame.upAxis);
+    }
     lastReportedCameraOrbit = controller.cameraOrbit;
     controller.attachMeshViewerCameraDriver(
       owner: this,
@@ -232,12 +342,26 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
       delegateAttachedToController = delegate;
       controller.attachMeshViewerDelegate(delegate);
     }
+    applySceneMaximumPhiDegreesToController(controller);
+  }
+
+  void applySceneMaximumPhiDegreesToController(
+    MeshViewerController controller,
+  ) {
+    controller.applyMeshViewerSceneMaximumPhiDegrees(
+      widget.style.sceneAnchor.showsGround
+          ? MeshSceneAnchorStyle.maximumPhiDegreesWhileGroundIsVisible
+          : null,
+    );
   }
 
   void detachCameraController(MeshViewerController controller) {
     final isOwner = controller.isMeshViewerCameraDriverOwner(this);
     controller.removeListener(handleCameraControllerChanged);
-    if (isOwner) controller.detachMeshViewerCameraDriver(this);
+    if (isOwner) {
+      controller.applyMeshViewerSceneMaximumPhiDegrees(null);
+      controller.detachMeshViewerCameraDriver(this);
+    }
     final delegate = delegateAttachedToController;
     if (delegate != null) controller.detachMeshViewerDelegate(delegate);
     delegateAttachedToController = null;
@@ -249,6 +373,7 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
     final controller = cameraDriverController;
     if (controller == null) return;
     if (!controller.isMeshViewerCameraDriverOwner(this)) return;
+    rebuildSceneFrameWhenEffectiveUpAxisChanged(controller);
     final cameraOrbit = controller.cameraOrbit;
     if (cameraOrbit == lastReportedCameraOrbit) return;
     lastReportedCameraOrbit = cameraOrbit;
@@ -257,25 +382,133 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
 
   OrbitCameraOrbit? lastReportedCameraOrbit;
 
+  void rebuildSceneFrameWhenEffectiveUpAxisChanged(
+    MeshViewerController controller,
+  ) {
+    final mesh = loadedMesh;
+    final drawnSceneFrame = loadedMeshSceneFrame;
+    if (!mounted ||
+        mesh == null ||
+        drawnSceneFrame == null ||
+        drawnSceneFrame.upAxis == resolveEffectiveUpAxis()) {
+      return;
+    }
+    setState(() => loadedMeshSceneFrame = buildSceneFrameForMesh(mesh));
+    controller.resetCameraForUpAxisChange();
+    reportEffectiveUpAxisChangeAfterFrame();
+  }
+
   OrbitCameraGestureController createOrbitCameraGestureController() {
     return OrbitCameraGestureController(
       meshViewerController: effectiveMeshViewerController,
       tickerProvider: this,
       readViewportLogicalSize: () => lastPaintedLogicalViewportSize,
       readCurrentCameraMatrices: () => lastPaintedCameraMatrices,
-      readMeshCenterInFileCoordinates: readLoadedMeshCenterInFileCoordinates,
+      readDefaultCameraTargetInFileCoordinates:
+          readDefaultCameraTargetInFileCoordinates,
+      constrainPannedCameraTargetInFileCoordinates:
+          keepPannedCameraTargetAboveGround,
       onGestureStart: () =>
           orbitCameraTransition.stop(preserveCurrentState: true),
+      onGestureFirstUpdate: showRotationPivotMarker,
+      onCameraInteractionSettled: hideRotationPivotMarkerAfterDelay,
     );
   }
 
-  ({double x, double y, double z}) readLoadedMeshCenterInFileCoordinates() {
+  void showRotationPivotMarker() {
+    if (!widget.style.sceneAnchor.showRotationPivotMarker) return;
+    rotationPivotMarkerHideTimer?.cancel();
+    rotationPivotMarkerVisibility.value = true;
+  }
+
+  void hideRotationPivotMarkerAfterDelay() {
+    if (!widget.style.sceneAnchor.showRotationPivotMarker) return;
+    rotationPivotMarkerHideTimer?.cancel();
+    rotationPivotMarkerHideTimer = Timer(
+      MeshViewer.rotationPivotMarkerHideDelay,
+      () {
+        rotationPivotMarkerVisibility.value = false;
+      },
+    );
+  }
+
+  ({double x, double y, double z}) keepPannedCameraTargetAboveGround(
+    ({double x, double y, double z}) pannedCameraTarget,
+  ) {
+    final mesh = loadedMesh;
+    final sceneFrame = loadedMeshSceneFrame;
+    if (mesh == null ||
+        sceneFrame == null ||
+        !widget.style.sceneAnchor.showsGround) {
+      return pannedCameraTarget;
+    }
+    final targetInScene = sceneFrame.modelPointToScene(
+      Vector3(
+        pannedCameraTarget.x - mesh.originalCenterX,
+        pannedCameraTarget.y - mesh.originalCenterY,
+        pannedCameraTarget.z - mesh.originalCenterZ,
+      ),
+    );
+    if (targetInScene.y >= sceneFrame.groundHeightInScene) {
+      return pannedCameraTarget;
+    }
+    targetInScene.y = sceneFrame.groundHeightInScene;
+    final targetInModel = sceneFrame.scenePointToModel(targetInScene);
+    return (
+      x: mesh.originalCenterX + targetInModel.x,
+      y: mesh.originalCenterY + targetInModel.y,
+      z: mesh.originalCenterZ + targetInModel.z,
+    );
+  }
+
+  MeshUpAxis resolveEffectiveUpAxis() {
+    final styleUpAxis = widget.style.sceneAnchor.upAxis;
+    return effectiveMeshViewerController.upAxisOverride ??
+        (styleUpAxis == MeshUpAxis.automatic
+            ? (loadedUpAxisDetection.isConfident
+                  ? loadedUpAxisDetection.detectedUpAxis
+                  : MeshUpAxis.y)
+            : styleUpAxis);
+  }
+
+  MeshSceneFrame buildSceneFrameForMesh(IndexedTriangleMesh mesh) {
+    final effectiveUpAxis = resolveEffectiveUpAxis();
+    effectiveMeshViewerController.updateEffectiveUpAxisFromMeshViewer(
+      effectiveUpAxis,
+    );
+    return MeshSceneFrame.fromCenteredModelBoundingBox(
+      centeredModelBoundingBox: mesh.boundingBox,
+      upAxis: effectiveUpAxis,
+      rotationPivot: widget.style.sceneAnchor.rotationPivot,
+    );
+  }
+
+  void reportEffectiveUpAxisChangeAfterFrame() {
+    final loadGenerationWhenScheduled = meshLoadGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final lastReportedUpAxis = lastReportedEffectiveUpAxis;
+      if (!mounted ||
+          loadGenerationWhenScheduled != meshLoadGeneration ||
+          loadedMesh == null ||
+          lastReportedUpAxis == null) {
+        return;
+      }
+      final currentEffectiveUpAxis = resolveEffectiveUpAxis();
+      if (currentEffectiveUpAxis == lastReportedUpAxis) return;
+      lastReportedEffectiveUpAxis = currentEffectiveUpAxis;
+      widget.delegate?.onEffectiveUpAxisChanged(currentEffectiveUpAxis);
+    });
+  }
+
+  ({double x, double y, double z}) readDefaultCameraTargetInFileCoordinates() {
     final mesh = loadedMesh;
     if (mesh == null) return (x: 0.0, y: 0.0, z: 0.0);
+    final sceneFrame = loadedMeshSceneFrame;
+    final pivotInModel = sceneFrame?.rotationPivotInModel ?? Vector3.zero();
     return (
-      x: mesh.originalCenterX,
-      y: mesh.originalCenterY,
-      z: mesh.originalCenterZ,
+      x: mesh.originalCenterX + pivotInModel.x,
+      y: mesh.originalCenterY + pivotInModel.y,
+      z: mesh.originalCenterZ + pivotInModel.z,
     );
   }
 
@@ -285,6 +518,9 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
     activeMeshRenderer?.dispose();
     activeMeshRenderer = null;
     loadedMesh = null;
+    loadedMeshSceneFrame = null;
+    loadedUpAxisDetection = MeshUpAxisDetection.notDetected;
+    lastReportedEffectiveUpAxis = null;
     hasReportedMeshLoaded = false;
     flutterGpuRenderingFailedInCurrentLoad = false;
     meshLoadStopwatch = Stopwatch()..start();
@@ -331,8 +567,11 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
         :final mesh,
         :final sourceTriangleCount,
         :final fileColorKind,
+        :final upAxisDetection,
       ):
         loadedMesh = mesh;
+        loadedUpAxisDetection = upAxisDetection;
+        loadedMeshSceneFrame = buildSceneFrameForMesh(mesh);
         loadedSourceTriangleCount = sourceTriangleCount;
         loadedFileColorKind = fileColorKind;
         final MeshRenderer createdMeshRenderer;
@@ -452,6 +691,7 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
 
   void reportMeshLoadedAfterFirstPaintedFrame(int loadGeneration) {
     final mesh = loadedMesh;
+    final sceneFrame = loadedMeshSceneFrame;
     final meshRenderer = activeMeshRenderer;
     final isStaleOrAlreadyReported =
         !mounted ||
@@ -459,9 +699,12 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
         hasReportedMeshLoaded ||
         flutterGpuRenderingFailedInCurrentLoad ||
         mesh == null ||
+        sceneFrame == null ||
         meshRenderer == null;
     if (isStaleOrAlreadyReported) return;
     hasReportedMeshLoaded = true;
+    final effectiveUpAxis = sceneFrame.upAxis;
+    lastReportedEffectiveUpAxis = effectiveUpAxis;
     meshLoadStopwatch.stop();
     final meshViewerLoadedInformation = MeshViewerLoadedInformation(
       sourceTriangleCount: loadedSourceTriangleCount,
@@ -471,35 +714,42 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
       loadDuration: meshLoadStopwatch.elapsed,
       originalBoundingBox: mesh.originalBoundingBox,
       fileColorKind: loadedFileColorKind,
+      upAxisDetection: loadedUpAxisDetection,
+      effectiveUpAxis: effectiveUpAxis,
     );
     applyLoadState(
       MeshViewerLoadedState(information: meshViewerLoadedInformation),
     );
+    widget.delegate?.onUpAxisDetected(loadedUpAxisDetection);
     widget.onMeshLoaded?.call(meshViewerLoadedInformation);
     widget.delegate?.onMeshLoaded(meshViewerLoadedInformation);
   }
 
   MeshFrameParameters buildFrameParametersForLogicalSize(
     IndexedTriangleMesh mesh,
+    MeshSceneFrame sceneFrame,
     Size logicalViewportSize,
     double devicePixelRatio,
   ) {
     final meshViewerController = effectiveMeshViewerController;
     final cameraTargetInFileCoordinates =
         meshViewerController.cameraTargetInFileCoordinates;
-    final cameraTargetInModelCoordinates = cameraTargetInFileCoordinates == null
-        ? Vector3.zero()
-        : Vector3(
-            cameraTargetInFileCoordinates.x - mesh.originalCenterX,
-            cameraTargetInFileCoordinates.y - mesh.originalCenterY,
-            cameraTargetInFileCoordinates.z - mesh.originalCenterZ,
+    final cameraTargetInScene = cameraTargetInFileCoordinates == null
+        ? sceneFrame.rotationPivotInScene
+        : sceneFrame.modelPointToScene(
+            Vector3(
+              cameraTargetInFileCoordinates.x - mesh.originalCenterX,
+              cameraTargetInFileCoordinates.y - mesh.originalCenterY,
+              cameraTargetInFileCoordinates.z - mesh.originalCenterZ,
+            ),
           );
     final cameraMatrices = OrbitCameraMatrices.compute(
       orbit: meshViewerController.cameraOrbit,
-      targetPosition: cameraTargetInModelCoordinates,
-      boundingSphereRadius: mesh.boundingBox.boundingSphereRadius,
+      targetPosition: cameraTargetInScene,
+      boundingSphereRadius: sceneFrame.framingBoundingSphereRadius,
       viewportAspectRatio:
           logicalViewportSize.width / logicalViewportSize.height,
+      modelToSceneMatrix: sceneFrame.modelToSceneMatrix,
     );
     lastPaintedLogicalViewportSize = logicalViewportSize;
     lastPaintedCameraMatrices = cameraMatrices;
@@ -508,6 +758,8 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
       devicePixelRatio: devicePixelRatio,
       cameraMatrices: cameraMatrices,
       style: widget.style,
+      sceneFrame: sceneFrame,
+      cameraTargetInScene: cameraTargetInScene,
     );
   }
 
@@ -524,8 +776,9 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
           );
     }
     final mesh = loadedMesh;
+    final sceneFrame = loadedMeshSceneFrame;
     final meshRenderer = activeMeshRenderer;
-    if (mesh == null || meshRenderer == null) {
+    if (mesh == null || sceneFrame == null || meshRenderer == null) {
       return widget.loadingBuilder?.call(context) ??
           const Center(child: CircularProgressIndicator());
     }
@@ -538,10 +791,15 @@ class _MeshViewerState extends State<MeshViewer> with TickerProviderStateMixin {
             buildFrameParameters: (logicalViewportSize) =>
                 buildFrameParametersForLogicalSize(
                   mesh,
+                  sceneFrame,
                   logicalViewportSize,
                   devicePixelRatio,
                 ),
-            repaint: effectiveMeshViewerController,
+            rotationPivotMarkerVisibility: rotationPivotMarkerVisibility,
+            repaint: Listenable.merge([
+              effectiveMeshViewerController,
+              rotationPivotMarkerVisibility,
+            ]),
           ),
         ),
       ),
